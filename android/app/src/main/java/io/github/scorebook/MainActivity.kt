@@ -1,0 +1,1525 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package io.github.scorebook
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+private data class AccentSpec(val lp: Long, val lc: Long, val loc: Long, val dp: Long, val dc: Long, val doc: Long)
+
+private val ACCENT_SPECS: Map<String, AccentSpec> = mapOf(
+    "purple" to AccentSpec(0xFF6750A4, 0xFFEADDFF, 0xFF21005D, 0xFFD0BCFF, 0xFF4F378B, 0xFFEADDFF),
+    "blue" to AccentSpec(0xFF415F91, 0xFFD3E3FD, 0xFF001B3F, 0xFFA9C7FF, 0xFF284777, 0xFFD3E3FD),
+    "green" to AccentSpec(0xFF3F6B4F, 0xFFB0F1C2, 0xFF00210E, 0xFF95D5A8, 0xFF274F35, 0xFFB0F1C2),
+    "orange" to AccentSpec(0xFF8B5000, 0xFFFFDCC2, 0xFF2D1600, 0xFFFFB870, 0xFF6F3A00, 0xFFFFDCC2),
+    "pink" to AccentSpec(0xFF9C4A6B, 0xFFFFD9E2, 0xFF3E001D, 0xFFFFB1C9, 0xFF7D2A4B, 0xFFFFD9E2)
+)
+
+private fun accentPreview(a: String): Long = ACCENT_SPECS[a]?.lp ?: 0xFF6750A4
+
+private fun schemeFor(accent: String, dark: Boolean) = run {
+    val s = ACCENT_SPECS[accent] ?: ACCENT_SPECS["purple"]!!
+    if (dark) darkColorScheme(
+        primary = Color(s.dp), onPrimary = Color(0xFF381E72), primaryContainer = Color(s.dc), onPrimaryContainer = Color(s.doc),
+        secondaryContainer = Color(0xFF4A4458), onSecondaryContainer = Color(0xFFE8DEF8),
+        background = Color(0xFF141218), onBackground = Color(0xFFE6E0E9), surface = Color(0xFF141218), onSurface = Color(0xFFE6E0E9),
+        surfaceVariant = Color(0xFF49454F), onSurfaceVariant = Color(0xFFCAC4D0), outline = Color(0xFF938F99), outlineVariant = Color(0xFF49454F),
+        surfaceContainerLow = Color(0xFF1D1B20), surfaceContainer = Color(0xFF211F26), surfaceContainerHigh = Color(0xFF2B2930), surfaceContainerHighest = Color(0xFF36343B),
+        error = Color(0xFFFFB4AB), onError = Color(0xFF690005)
+    ) else lightColorScheme(
+        primary = Color(s.lp), onPrimary = Color.White, primaryContainer = Color(s.lc), onPrimaryContainer = Color(s.loc),
+        secondaryContainer = Color(0xFFE8DEF8), onSecondaryContainer = Color(0xFF1D192B),
+        background = Color(0xFFFEF7FF), onBackground = Color(0xFF1D1B20), surface = Color(0xFFFEF7FF), onSurface = Color(0xFF1D1B20),
+        surfaceVariant = Color(0xFFE7E0EC), onSurfaceVariant = Color(0xFF49454F), outline = Color(0xFF79747E), outlineVariant = Color(0xFFCAC4D0),
+        surfaceContainerLow = Color(0xFFF7F2FA), surfaceContainer = Color(0xFFF3EDF7), surfaceContainerHigh = Color(0xFFECE6F0), surfaceContainerHighest = Color(0xFFE6E0E9),
+        error = Color(0xFFB3261E), onError = Color.White
+    )
+}
+
+@Composable
+fun ScorebookTheme(repo: Repo, content: @Composable () -> Unit) {
+    val dark = when (repo.theme) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+    }
+    MaterialTheme(
+        colorScheme = schemeFor(repo.accent, dark),
+        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(28.dp)),
+        content = content
+    )
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val repo = remember { Repo(applicationContext) }
+            ScorebookTheme(repo) { ScorebookApp(repo) }
+        }
+    }
+}
+
+fun typeLabel(repo: Repo, type: String): String = if (repo.lang != "en") type else when (type) {
+    "模考" -> "Mock"
+    "月考" -> "Monthly"
+    "期中" -> "Midterm"
+    "期末" -> "Final"
+    "周测" -> "Weekly"
+    "小测" -> "Quiz"
+    "其他" -> "Other"
+    else -> type
+}
+
+fun openUrl(ctx: Context, url: String) {
+    if (url.isBlank()) return
+    try {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+    }
+}
+
+fun subjectColor(hex: String): Color = try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { Color(0xFF4F7CFF) }
+
+@Composable
+fun ScorebookApp(repo: Repo) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var importDialog by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(repo.state.toJson().toByteArray(Charsets.UTF_8)) }
+                repo.toast(repo.t("已导出备份", "Backup exported"))
+            } catch (e: Exception) {
+                repo.toast(repo.t("导出失败", "Export failed"))
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                if (repo.importText(text ?: "")) repo.toast(repo.t("已导入备份", "Backup imported"))
+                else repo.toast(repo.t("不是有效的备份文件", "Invalid backup file"))
+            } catch (e: Exception) {
+                repo.toast(repo.t("导入失败", "Import failed"))
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (repo.autoCheck && !repo.updateCheckedOnce) {
+            delay(1500)
+            repo.checkUpdate(silent = true)
+        }
+        if (repo.sync.autoPull && repo.sync.repo.isNotBlank() && repo.sync.token.isNotBlank()) {
+            delay(700)
+            repo.doPull(silent = true)
+        }
+    }
+    BackHandler(enabled = repo.sub != null) { repo.sub = null }
+
+    val showBar = repo.sub == null
+    val route = repo.sub ?: repo.tab
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { if (showBar) BottomBar(repo) },
+        floatingActionButton = {
+            if (showBar) {
+                FloatingActionButton(
+                    onClick = { repo.editingId = null; repo.sub = "entry" },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(18.dp)
+                ) { Icon(Icons.Rounded.Add, contentDescription = repo.t("记一次考试", "Add exam")) }
+            }
+        }
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            AnimatedContent(
+                targetState = route,
+                transitionSpec = {
+                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                        (fadeOut(tween(160)) + slideOutVertically(tween(200)) { -it / 20 })
+                },
+                label = "page"
+            ) { r ->
+                when (r) {
+                    "home" -> HomeScreen(repo) { repo.editingId = null; repo.sub = "entry" }
+                    "records" -> RecordsScreen(repo) { id -> repo.editingId = id; repo.sub = "entry" }
+                    "trend" -> TrendScreen(repo)
+                    "stats" -> StatsScreen(repo)
+                    "me" -> MineScreen(
+                        repo,
+                        onExport = { exportLauncher.launch("scorebook-backup-" + today() + ".json") },
+                        onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        onPasteImport = { importDialog = true },
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(repo.state.toJson()))
+                            repo.toast(repo.t("已复制备份文本", "Backup text copied"))
+                        },
+                        onPaste = {
+                            val t = clipboard.getText()?.text ?: ""
+                            if (repo.importText(t)) repo.toast(repo.t("已导入备份", "Backup imported"))
+                            else repo.toast(repo.t("剪贴板里没有有效的备份文本", "No valid backup text in clipboard"))
+                        }
+                    )
+                    "settings" -> SettingsScreen(repo)
+                    "about" -> AboutScreen(repo)
+                    "sync" -> SyncScreen(repo)
+                    "entry" -> EntryScreen(repo)
+                }
+            }
+        }
+    }
+
+    if (importDialog) PasteImportDialog(repo) { importDialog = false }
+    ConflictDialog(repo)
+}
+
+// ---------- shared components ----------
+
+@Composable
+fun BottomBar(repo: Repo) {
+    val tabs = listOf(
+        Triple("home", repo.t("首页", "Home"), Icons.Rounded.Home),
+        Triple("records", repo.t("记录", "Records"), Icons.Rounded.FormatListBulleted),
+        Triple("trend", repo.t("趋势", "Trends"), Icons.Rounded.ShowChart),
+        Triple("stats", repo.t("统计", "Stats"), Icons.Rounded.BarChart),
+        Triple("me", repo.t("我的", "Me"), Icons.Rounded.Person)
+    )
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        tabs.forEach { (id, label, icon) ->
+            NavigationBarItem(
+                selected = repo.tab == id,
+                onClick = { repo.tab = id; repo.sub = null },
+                icon = { Icon(icon, contentDescription = label) },
+                label = { Text(label, maxLines = 1, softWrap = false) },
+                alwaysShowLabel = true,
+                colors = NavigationBarItemDefaults.colors(
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+        }
+    }
+}
+
+@Composable
+fun PageHead(title: String, subtitle: String? = null, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+fun SubHead(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = null) }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun SBCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(16.dp)) { content() }
+    }
+}
+
+@Composable
+fun SBButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = true,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    icon: ImageVector? = null
+) {
+    if (primary) {
+        Button(onClick = onClick, modifier = modifier.height(48.dp), enabled = enabled, shape = RoundedCornerShape(24.dp)) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick, modifier = modifier.height(48.dp), enabled = enabled, shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun SBField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    numeric: Boolean = false,
+    password: Boolean = false,
+    singleLine: Boolean = true,
+    maxLines: Int = 1
+) {
+    var hide by remember { mutableStateOf(true) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { p -> { Text(p) } },
+        modifier = modifier,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        shape = RoundedCornerShape(14.dp),
+        keyboardOptions = if (numeric) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+        visualTransformation = if (password && hide) PasswordVisualTransformation() else VisualTransformation.None,
+        trailingIcon = if (password) {
+            {
+                IconButton(onClick = { hide = !hide }) {
+                    Icon(if (hide) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = null)
+                }
+            }
+        } else null
+    )
+}
+
+@Composable
+fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        label = "chipBg"
+    )
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier.clip(RoundedCornerShape(12.dp)).background(bg).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+    }
+}
+
+@Composable
+fun PillSeg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEachIndexed { i, s ->
+            val sel = i == selected
+            val bg by animateColorAsState(if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, label = "segBg")
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(50)).background(bg).clickable { onSelect(i) }.padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    s, style = MaterialTheme.typography.labelLarge,
+                    color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ScorePill(name: String, value: String, colorHex: String) {
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(colorHex)))
+        Spacer(Modifier.width(6.dp))
+        Text(name + " " + value, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+fun EmptyHint(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(72.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(34.dp)) }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    dismissText: String,
+    danger: Boolean = false,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(confirmText, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissText) } }
+    )
+}
+
+@Composable
+fun ConflictDialog(repo: Repo) {
+    val c = repo.conflict ?: return
+    AlertDialog(
+        onDismissRequest = { repo.resolveConflict(null) },
+        title = { Text(repo.t("发现冲突", "Conflict")) },
+        text = {
+            Column {
+                Text(repo.t("本地和云端都有改动，无法自动合并：", "Local and cloud both changed; cannot merge automatically:"), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(c.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = { repo.resolveConflict("cloud") }) { Text(repo.t("采用云端", "Use cloud")) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { repo.resolveConflict("local") }) { Text(repo.t("保留本地", "Keep local")) }
+                TextButton(onClick = { repo.resolveConflict(null) }) { Text(repo.t("取消", "Cancel")) }
+            }
+        }
+    )
+}
+
+// ---------- home ----------
+
+@Composable
+fun HomeScreen(repo: Repo, onNew: () -> Unit) {
+    val state = repo.state
+    val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt })
+    val latest = exams.firstOrNull()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
+        PageHead(
+            repo.t("成绩本", "Scorebook"), repo.t("记录每一次进步", "Track every step"),
+            trailing = {
+                IconButton(onClick = { repo.sub = "settings" }) {
+                    Icon(Icons.Rounded.Settings, contentDescription = repo.t("设置", "Settings"))
+                }
+            }
+        )
+        if (latest == null) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SBCard {
+                    EmptyHint(repo.t("还没有成绩记录", "No exam records yet"), repo.t("点击右下角加号，记下第一次考试", "Tap the + button to add your first exam"))
+                    SBButton(repo.t("记一次考试", "Add an exam"), onNew, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add)
+                }
+            }
+        } else {
+            val total = latest.scores.values.sum()
+            val prev = exams.drop(1).firstOrNull { it.scores.isNotEmpty() }
+            val delta = prev?.let { total - it.scores.values.sum() }
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SBCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(latest.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(latest.date + " · " + typeLabel(repo, latest.type), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(typeLabel(repo, latest.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(fmtNum(total), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                        Spacer(Modifier.weight(1f))
+                        if (delta != null) {
+                            val up = delta >= 0
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    val target = state.settings.targetTotal
+                    if (target != null && target > 0) {
+                        Spacer(Modifier.height(10.dp))
+                        val prog by animateFloatAsState(
+                            targetValue = (total / target).toFloat().coerceIn(0f, 1f),
+                            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+                            label = "targetProgress"
+                        )
+                        LinearProgressIndicator(
+                            progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (latest.scores.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.subjects.forEach { s ->
+                                latest.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
+                            }
+                        }
+                    }
+                    if (latest.note.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(latest.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SBCard {
+                    Text(repo.t("最近考试", "Recent exams"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    exams.take(3).forEach { e ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { repo.editingId = e.id; repo.sub = "entry" }.padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(e.date + " · " + typeLabel(repo, e.type), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(fmtNum(e.scores.values.sum()), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- records ----------
+
+@Composable
+fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
+    val state = repo.state
+    var filter by remember { mutableStateOf("__all") }
+    val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt }).filter { filter == "__all" || it.type == filter }
+    Column(Modifier.fillMaxSize()) {
+        PageHead(repo.t("记录", "Records"), repo.t("共 ", "") + state.exams.size + repo.t(" 次考试", " exams"))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Chip(repo.t("全部", "All"), filter == "__all") { filter = "__all" }
+            TYPES.forEach { t -> Chip(typeLabel(repo, t), filter == t) { filter = t } }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (exams.isEmpty()) {
+            EmptyHint(repo.t("还没有记录", "No records yet"), repo.t("换一个筛选类型，或点击加号记一次考试", "Try another filter, or tap + to add an exam"))
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(exams, key = { it.id }) { e -> ExamCard(repo, e) { onEdit(e.id) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
+    SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(e.date + " · " + typeLabel(repo, e.type) + (if (e.partial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(fmtNum(e.scores.values.sum()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
+        if (e.scores.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                repo.state.subjects.forEach { s ->
+                    e.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v), s.color) }
+                }
+            }
+        }
+        if (e.ranks.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                e.ranks["class"]?.let { Text(repo.t("班排 ", "Class #") + it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                e.ranks["grade"]?.let { Text(repo.t("年排 ", "Grade #") + it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+// ---------- trend ----------
+
+@Composable
+fun TrendScreen(repo: Repo) {
+    val state = repo.state
+    val exams = state.exams.filter { it.scores.isNotEmpty() }.sortedWith(compareBy<Exam> { it.date }.thenBy { it.createdAt })
+    var mode by remember { mutableIntStateOf(0) }
+    var subjectIndex by remember { mutableIntStateOf(0) }
+    val si = subjectIndex.coerceIn(0, maxOf(0, state.subjects.size - 1))
+    val subject = state.subjects.getOrNull(si)
+    val points: List<Pair<String, Double>> = when (mode) {
+        0 -> exams.map { it.date to it.scores.values.sum() }
+        1 -> if (subject == null) emptyList() else exams.mapNotNull { e -> e.scores[subject.id]?.let { e.date to it } }
+        2 -> exams.mapNotNull { e -> e.ranks["class"]?.let { e.date to it.toDouble() } }
+        else -> exams.mapNotNull { e -> e.ranks["grade"]?.let { e.date to it.toDouble() } }
+    }
+    val invert = mode >= 2
+    val lineColor = if (mode == 1 && subject != null) subjectColor(subject.color) else MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
+        PageHead(repo.t("趋势", "Trends"), repo.t("看见变化", "See the curve"))
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            PillSeg(listOf(repo.t("总分", "Total"), repo.t("单科", "Subject"), repo.t("班排", "Class"), repo.t("年排", "Grade")), mode) { mode = it }
+            if (mode == 1) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.subjects.forEachIndexed { i, s -> Chip(s.name, si == i) { subjectIndex = i } }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SBCard {
+                if (points.isEmpty()) {
+                    Text(repo.t("暂无数据", "No data yet"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), textAlign = TextAlign.Center)
+                } else {
+                    TrendChart(points, lineColor, invert, Modifier.fillMaxWidth().height(240.dp))
+                    Spacer(Modifier.height(8.dp))
+                    val values = points.map { it.second }
+                    val best = if (invert) values.minOrNull() ?: 0.0 else values.maxOrNull() ?: 0.0
+                    Text(
+                        repo.t("最新 ", "Latest ") + fmtNum(values.last()) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")) +
+                            " · " + repo.t("最高 ", "Best ") + fmtNum(best) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (points.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SBCard {
+                    Text(repo.t("各次成绩", "Data points"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    points.reversed().forEach { (d, v) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(d, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(fmtNum(v) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TrendChart(points: List<Pair<String, Double>>, color: Color, invert: Boolean, modifier: Modifier = Modifier) {
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val values = points.map { it.second }
+    val minV = values.minOrNull() ?: 0.0
+    val maxV = values.maxOrNull() ?: 1.0
+    val lo = if (invert) maxV else minV
+    val hi = if (invert) minV else maxV
+    val range = (hi - lo).let { if (it < 1e-6) 1.0 else it }
+    val padLo = lo - range * 0.15
+    val padHi = hi + range * 0.15
+    val progress = remember(points) { Animatable(0f) }
+    LaunchedEffect(points) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow))
+    }
+    Canvas(modifier) {
+        val left = 44.dp.toPx()
+        val right = 12.dp.toPx()
+        val top = 16.dp.toPx()
+        val bottom = 28.dp.toPx()
+        val pw = size.width - left - right
+        val ph = size.height - top - bottom
+        if (pw <= 0f || ph <= 0f) return@Canvas
+        val textPaint = android.graphics.Paint().apply {
+            this.color = labelColor.toArgb()
+            textSize = 11.sp.toPx()
+            isAntiAlias = true
+        }
+        for (i in 0..3) {
+            val y = top + ph * i / 3f
+            drawLine(gridColor, Offset(left, y), Offset(left + pw, y), strokeWidth = 1.dp.toPx())
+        }
+        drawIntoCanvas { c ->
+            val nc = c.nativeCanvas
+            for (i in 0..3) {
+                val y = top + ph * i / 3f
+                val v = padHi - (padHi - padLo) * i / 3f
+                nc.drawText(if (invert) Math.round(v).toString() else fmtNum(Math.round(v * 10) / 10.0), 4.dp.toPx(), y + 4.dp.toPx(), textPaint)
+            }
+        }
+        val n = points.size
+        val pts = points.mapIndexed { i, p ->
+            val x = if (n == 1) left + pw / 2f else left + pw * i / (n - 1).toFloat()
+            val y = top + ph * ((padHi - p.second) / (padHi - padLo)).toFloat()
+            Offset(x, y)
+        }
+        val reveal = progress.value * size.width
+        clipRect(left = left - 8.dp.toPx(), top = 0f, right = reveal, bottom = size.height) {
+            if (pts.size == 1) {
+                drawCircle(color, radius = 5.dp.toPx(), center = pts[0])
+            } else {
+                val path = Path().apply {
+                    moveTo(pts[0].x, pts[0].y)
+                    for (i in 0 until pts.size - 1) {
+                        val p0 = pts[i]
+                        val p1 = pts[i + 1]
+                        val midX = (p0.x + p1.x) / 2f
+                        cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                    }
+                }
+                drawPath(path, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                pts.forEach {
+                    drawCircle(Color.White, radius = 5.dp.toPx(), center = it)
+                    drawCircle(color, radius = 3.5.dp.toPx(), center = it)
+                }
+            }
+        }
+        drawIntoCanvas { c ->
+            val nc = c.nativeCanvas
+            if (n >= 1) {
+                val pLeft = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.LEFT }
+                nc.drawText(points.first().first.takeLast(5), left, size.height - 6.dp.toPx(), pLeft)
+                val pRight = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.RIGHT }
+                nc.drawText(points.last().first.takeLast(5), left + pw, size.height - 6.dp.toPx(), pRight)
+                if (n > 2) {
+                    val pMid = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.CENTER }
+                    nc.drawText(points[n / 2].first.takeLast(5), left + pw / 2f, size.height - 6.dp.toPx(), pMid)
+                }
+            }
+        }
+    }
+}
+
+// ---------- stats ----------
+
+@Composable
+fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(14.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+fun StatsScreen(repo: Repo) {
+    val state = repo.state
+    val exams = state.exams.filter { it.scores.isNotEmpty() }
+    val totals = exams.map { it.scores.values.sum() }
+    val avg = if (totals.isEmpty()) 0.0 else totals.average()
+    val best = totals.maxOrNull() ?: 0.0
+    val latest = totals.lastOrNull()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
+        PageHead(repo.t("统计", "Statistics"), repo.t("整体表现", "Overall performance"))
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(repo.t("考试次数", "Exams"), exams.size.toString(), Modifier.weight(1f))
+                StatTile(repo.t("平均总分", "Avg total"), fmtNum(Math.round(avg * 10) / 10.0), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(repo.t("最高总分", "Best total"), fmtNum(best), Modifier.weight(1f))
+                StatTile(repo.t("最近总分", "Latest"), if (latest == null) "—" else fmtNum(latest), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(14.dp))
+            SBCard {
+                Text(repo.t("各科表现", "By subject"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                state.subjects.forEach { s ->
+                    val vs = exams.mapNotNull { it.scores[s.id] }
+                    if (vs.isNotEmpty()) {
+                        val a = vs.average()
+                        val m = vs.maxOrNull() ?: 0.0
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(subjectColor(s.color)))
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(s.name, style = MaterialTheme.typography.bodyLarge)
+                                Text(repo.t("均分 ", "Avg ") + fmtNum(Math.round(a * 10) / 10.0) + " · " + repo.t("最高 ", "Best ") + fmtNum(m) + " · " + vs.size + repo.t(" 次", " times"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(fmtNum(Math.round(a * 10) / 10.0), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = subjectColor(s.color))
+                        }
+                    }
+                }
+            }
+            val classRanks = exams.mapNotNull { it.ranks["class"] }
+            val gradeRanks = exams.mapNotNull { it.ranks["grade"] }
+            if (classRanks.isNotEmpty() || gradeRanks.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SBCard {
+                    Text(repo.t("排名表现", "Ranks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (classRanks.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(repo.t("班排：最好 ", "Class rank: best ") + classRanks.min() + repo.t("，平均 ", ", avg ") + fmtNum(Math.round(classRanks.average() * 10) / 10.0), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (gradeRanks.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(repo.t("年排：最好 ", "Grade rank: best ") + gradeRanks.min() + repo.t("，平均 ", ", avg ") + fmtNum(Math.round(gradeRanks.average() * 10) / 10.0), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- me ----------
+
+@Composable
+fun MineScreen(
+    repo: Repo,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onPasteImport: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit
+) {
+    val state = repo.state
+    var subjectDialog by remember { mutableStateOf<Subject?>(null) }
+    var addSubject by remember { mutableStateOf(false) }
+    var deleteSubject by remember { mutableStateOf<Subject?>(null) }
+    var targetDialog by remember { mutableStateOf(false) }
+    var clearDialog by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
+        PageHead(repo.t("我的", "Me"), repo.t("目标与数据", "Goals and data"))
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            SBCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(repo.t("目标分数", "Targets"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        val tt = state.settings.targetTotal
+                        Text(
+                            if (tt != null) repo.t("总分目标 ", "Target total ") + fmtNum(tt) + repo.t(" 分", " pts") else repo.t("未设置目标总分", "No total target set"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { targetDialog = true }) { Text(repo.t("编辑", "Edit")) }
+                }
+                if (state.settings.targets.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    state.subjects.forEach { s ->
+                        state.settings.targets[s.id]?.let { t ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(s.color)))
+                                Spacer(Modifier.width(8.dp))
+                                Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Text(fmtNum(t) + repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(repo.t("科目管理", "Subjects"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { addSubject = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(repo.t("添加", "Add"))
+                    }
+                }
+                state.subjects.forEach { s ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(subjectColor(s.color)))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name + (if (s.scaled) " · " + repo.t("赋分", "Scaled") else ""), style = MaterialTheme.typography.bodyLarge)
+                            Text(repo.t("满分 ", "Full ") + fmtNum(s.full), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { subjectDialog = s }) { Icon(Icons.Rounded.Edit, contentDescription = repo.t("编辑", "Edit")) }
+                        IconButton(onClick = { deleteSubject = s }) { Icon(Icons.Rounded.Delete, contentDescription = repo.t("删除", "Delete")) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Text(repo.t("数据备份", "Backup"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(repo.t("默认保存在本机；填写 GitHub 同步后可备份到私有仓库。旧版备份文本也可直接导入。", "Stored on this device by default; configure GitHub sync to back up to a private repo. Legacy backup text can be imported too."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SBButton(repo.t("导出 JSON", "Export JSON"), onExport, Modifier.weight(1f), primary = false, icon = Icons.Rounded.FileDownload)
+                    SBButton(repo.t("导入 JSON", "Import JSON"), onImport, Modifier.weight(1f), primary = false, icon = Icons.Rounded.FileUpload)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SBButton(repo.t("复制备份文本", "Copy backup"), onCopy, Modifier.weight(1f), primary = false, icon = Icons.Rounded.ContentCopy)
+                    SBButton(repo.t("粘贴导入文本", "Paste & import"), onPasteImport, Modifier.weight(1f), primary = false)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SBButton(repo.t("GitHub 同步", "GitHub sync"), { repo.sub = "sync" }, Modifier.weight(1f), primary = true, icon = Icons.Rounded.Sync)
+                    SBButton(repo.t("清空数据", "Clear data"), { clearDialog = true }, Modifier.weight(1f), primary = false, danger = true, icon = Icons.Rounded.Delete)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(repo.t("剪贴板导入：先复制备份文本，再点“粘贴导入文本”。", "Clipboard import: copy backup text first, then tap Paste & import."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+    if (addSubject) SubjectDialog(repo, null) { addSubject = false }
+    subjectDialog?.let { s -> SubjectDialog(repo, s) { subjectDialog = null } }
+    deleteSubject?.let { s ->
+        ConfirmDialog(
+            title = repo.t("删除科目", "Delete subject"),
+            message = repo.t("确定删除「", "Delete \"") + s.name + repo.t("」？该科目的成绩也会从考试中移除。", "\"? Its scores will be removed from exams."),
+            confirmText = repo.t("删除", "Delete"), dismissText = repo.t("取消", "Cancel"), danger = true,
+            onDismiss = { deleteSubject = null },
+            onConfirm = { repo.deleteSubject(s.id); deleteSubject = null; repo.toast(repo.t("已删除科目", "Subject deleted")) }
+        )
+    }
+    if (targetDialog) TargetDialog(repo) { targetDialog = false }
+    if (clearDialog) {
+        ConfirmDialog(
+            title = repo.t("清空所有数据", "Clear all data"),
+            message = repo.t("所有考试记录、科目与目标都会被清空，且会通过同步删除云端对应记录（保留 tombstones）。", "All exams, subjects and targets will be cleared, and removals will propagate through sync via tombstones."),
+            confirmText = repo.t("清空", "Clear"), dismissText = repo.t("取消", "Cancel"), danger = true,
+            onDismiss = { clearDialog = false },
+            onConfirm = { repo.clearAll(); clearDialog = false; repo.toast(repo.t("已清空", "Cleared")) }
+        )
+    }
+}
+
+@Composable
+fun SubjectDialog(repo: Repo, existing: Subject?, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var full by remember { mutableStateOf(existing?.full?.let { fmtNum(it) } ?: "100") }
+    var color by remember { mutableStateOf(existing?.color ?: COLORS[0]) }
+    var scaled by remember { mutableStateOf(existing?.scaled ?: false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) repo.t("添加科目", "Add subject") else repo.t("编辑科目", "Edit subject")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SBField(name, { name = it }, repo.t("科目名称", "Subject name"), Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                SBField(full, { full = it }, repo.t("满分", "Full score"), Modifier.fillMaxWidth(), numeric = true)
+                Spacer(Modifier.height(10.dp))
+                Text(repo.t("颜色", "Color"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    COLORS.forEach { c ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(subjectColor(c))
+                                .border(3.dp, if (color == c) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+                                .clickable { color = c }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(repo.t("赋分科目", "Scaled subject"), style = MaterialTheme.typography.bodyLarge)
+                        Text(repo.t("成绩为赋分后的分数", "Scores are already scaled"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = scaled, onCheckedChange = { scaled = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val fv = full.trim().toDoubleOrNull()
+                if (name.isBlank() || fv == null || fv <= 0.0) {
+                    repo.toast(repo.t("请填写科目名称和有效的满分", "Enter a name and a valid full score"))
+                } else {
+                    if (existing == null) repo.addSubject(Subject(uid("s"), name.trim(), fv, color, scaled))
+                    else repo.updateSubject(existing.copy(name = name.trim(), full = fv, color = color, scaled = scaled))
+                    repo.toast(repo.t("已保存科目", "Subject saved"))
+                    onDismiss()
+                }
+            }) { Text(repo.t("保存", "Save")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(repo.t("取消", "Cancel")) } }
+    )
+}
+
+@Composable
+fun TargetDialog(repo: Repo, onDismiss: () -> Unit) {
+    val state = repo.state
+    var total by remember { mutableStateOf(state.settings.targetTotal?.let { fmtNum(it) } ?: "") }
+    val targets = remember {
+        mutableStateMapOf<String, String>().apply {
+            state.subjects.forEach { s -> state.settings.targets[s.id]?.let { this[s.id] = fmtNum(it) } }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(repo.t("目标分数", "Targets")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SBField(total, { total = it }, repo.t("目标总分", "Total target"), Modifier.fillMaxWidth(), numeric = true)
+                Spacer(Modifier.height(10.dp))
+                Text(repo.t("各科目标", "Per-subject targets"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                state.subjects.forEach { s ->
+                    Spacer(Modifier.height(6.dp))
+                    SBField(targets[s.id] ?: "", { v -> targets[s.id] = v }, s.name, Modifier.fillMaxWidth(), numeric = true)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val t = total.trim().toDoubleOrNull()?.takeIf { v -> v > 0.0 }
+                val map = mutableMapOf<String, Double>()
+                state.subjects.forEach { s ->
+                    val v = targets[s.id]?.trim()?.toDoubleOrNull()
+                    if (v != null && v > 0.0) map[s.id] = v
+                }
+                val now = System.currentTimeMillis()
+                repo.replaceState(repo.state.copy(settings = repo.state.settings.copy(targetTotal = t, targets = map, updatedAt = now), updatedAt = now))
+                onDismiss()
+            }) { Text(repo.t("保存", "Save")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(repo.t("取消", "Cancel")) } }
+    )
+}
+
+@Composable
+fun PasteImportDialog(repo: Repo, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(repo.t("粘贴导入", "Paste import")) },
+        text = {
+            Column {
+                Text(repo.t("粘贴旧版或新版导出的备份 JSON 文本：", "Paste a backup JSON text exported by the old or new version:"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                SBField(text, { text = it }, repo.t("备份文本", "Backup text"), Modifier.fillMaxWidth(), singleLine = false, maxLines = 8)
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { text = clipboard.getText()?.text ?: "" }) { Text(repo.t("从剪贴板粘贴", "Paste from clipboard")) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (repo.importText(text)) {
+                    repo.toast(repo.t("已导入备份", "Backup imported"))
+                    onDismiss()
+                } else {
+                    repo.toast(repo.t("不是有效的备份文本", "Not valid backup text"))
+                }
+            }) { Text(repo.t("导入", "Import")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(repo.t("取消", "Cancel")) } }
+    )
+}
+
+// ---------- settings / about / sync ----------
+
+@Composable
+fun UpdateBlock(repo: Repo) {
+    val scope = rememberCoroutineScope()
+    val u = repo.update
+    val info = u?.info
+    val buildCommit = BuildConfig.GIT_COMMIT.take(7).ifEmpty { repo.t("本地构建", "local build") }
+    Text(repo.t("当前版本 v", "Current version v") + APP_VERSION + " · " + repo.t("构建 ", "build ") + buildCommit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(8.dp))
+    when {
+        u?.checking == true -> Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(repo.t("正在检查更新…", "Checking for updates..."), style = MaterialTheme.typography.bodyMedium)
+        }
+        u?.error != null -> Text(repo.t("检查失败：", "Check failed: ") + u.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        info != null && info.available -> Column {
+            val label = if (info.kind == "release") repo.t("发现新版本 v", "New version available: v") + info.version else repo.t("发现新提交 ", "New commit ") + info.shortCommit
+            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            if (info.title.isNotBlank()) Text(info.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { openUrl(repo.ctx, info.url) }) { Text(repo.t("查看更新", "View update")) }
+        }
+        info != null -> Text(repo.t("已是最新版本", "You are on the latest version"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Text(repo.t("检查 GitHub Release，若没有 Release 则比较 main 最新提交", "Checks GitHub Releases, falling back to the latest main commit"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Spacer(Modifier.height(8.dp))
+    SBButton(repo.t("检查更新", "Check for updates"), { scope.launch { repo.checkUpdate(silent = false) } }, primary = false, enabled = u?.checking != true, icon = Icons.Rounded.Refresh)
+}
+
+@Composable
+fun SettingsScreen(repo: Repo) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        SubHead(repo.t("设置", "Settings")) { repo.sub = null }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            SBCard {
+                Text(repo.t("外观", "Appearance"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                Text(repo.t("主题", "Theme"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                PillSeg(
+                    listOf(repo.t("跟随系统", "System"), repo.t("浅色", "Light"), repo.t("深色", "Dark")),
+                    when (repo.theme) { "light" -> 1; "dark" -> 2; else -> 0 }
+                ) { idx -> repo.setTheme(listOf("auto", "light", "dark")[idx]) }
+                Spacer(Modifier.height(14.dp))
+                Text(repo.t("强调色", "Accent color"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ACCENTS.forEach { a ->
+                        val sel = repo.accent == a
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(Color(accentPreview(a)))
+                                .border(3.dp, if (sel) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+                                .clickable { repo.setAccent(a) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Text(repo.t("语言", "Language"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(10.dp))
+                PillSeg(listOf("简体中文", "English"), if (repo.lang == "en") 1 else 0) { idx -> repo.setLang(if (idx == 1) "en" else "zh") }
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Text(repo.t("更新", "Updates"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(repo.t("检查更新", "Check for updates"), style = MaterialTheme.typography.bodyLarge)
+                        Text(repo.t("启动时自动检查新版本", "Automatically check for new versions at launch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = repo.autoCheck, onCheckedChange = { repo.setAutoCheck(it) })
+                }
+                Spacer(Modifier.height(10.dp))
+                UpdateBlock(repo)
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.sub = "about" }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Text(repo.t("关于", "About"), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AboutScreen(repo: Repo) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        SubHead(repo.t("关于", "About")) { repo.sub = "settings" }
+        Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(8.dp))
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(84.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(42.dp)) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(repo.t("成绩本", "Scorebook"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(2.dp))
+            Text("v" + APP_VERSION, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Text(repo.t("原生 Android 成绩记录应用，本地离线可用，可选 GitHub 私有仓库同步。", "Native Android grade tracker. Works offline; optional GitHub private repo sync."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            SBCard {
+                Text(repo.t("更新", "Updates"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                UpdateBlock(repo)
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { openUrl(repo.ctx, "https://github.com/" + UPDATE_REPO) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(repo.t("GitHub 仓库", "GitHub repository"), style = MaterialTheme.typography.bodyLarge)
+                        Text("github.com/" + UPDATE_REPO, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Text(repo.t("开源致谢", "Credits"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text(repo.t("· Jetpack Compose / Material 3 Expressive（Apache-2.0）\n· m3e-canvas 动效与色板参考（MIT）\n· ui-moments 交互动效参考（MIT）", "· Jetpack Compose / Material 3 Expressive (Apache-2.0)\n· m3e-canvas motion and palette reference (MIT)\n· ui-moments interaction reference (MIT)"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Text(repo.t("许可证", "License"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(repo.t("Apache-2.0。数据仅保存在本机；只有你配置 GitHub 同步后才会向你指定的仓库发送数据，Token 仅保存在本机。", "Apache-2.0. Data stays on this device; it is sent to your chosen repository only after you configure GitHub sync. The token is stored on this device only."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+fun SyncScreen(repo: Repo) {
+    val scope = rememberCoroutineScope()
+    val s = repo.sync
+    var repoText by remember { mutableStateOf(s.repo) }
+    var branchText by remember { mutableStateOf(s.branch) }
+    var pathText by remember { mutableStateOf(s.path) }
+    var tokenText by remember { mutableStateOf(s.token) }
+    var autoPull by remember { mutableStateOf(s.autoPull) }
+    fun buildCfg(): SyncCfg = s.copy(repo = repoText.trim(), branch = branchText.trim().ifEmpty { "main" }, path = pathText.trim().ifEmpty { "data/scorebook.json" }, token = tokenText.trim(), autoPull = autoPull)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        SubHead(repo.t("GitHub 同步", "GitHub sync")) { repo.sub = null }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            SBCard {
+                val configured = parseRepo(s.repo) != null && s.token.isNotBlank()
+                Text(if (configured) repo.t("已配置同步", "Sync configured") else repo.t("未配置同步", "Sync not configured"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(repo.t("状态：", "Status: ") + if (repo.busy) repo.t("同步中…", "syncing...") else if (s.lastSyncAt > 0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(java.util.Date(s.lastSyncAt)) else repo.t("尚未同步", "not synced yet"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (s.lastError.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(s.lastError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Text(repo.t("配置", "Configuration"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                SBField(repoText, { repoText = it }, repo.t("仓库（owner/repo）", "Repository (owner/repo)"), Modifier.fillMaxWidth(), placeholder = "katiusu/scorebook-data")
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SBField(branchText, { branchText = it }, repo.t("分支", "Branch"), Modifier.weight(1f))
+                    SBField(pathText, { pathText = it }, repo.t("文件路径", "File path"), Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                SBField(tokenText, { tokenText = it }, repo.t("Token（Fine-grained PAT）", "Token (fine-grained PAT)"), Modifier.fillMaxWidth(), password = true)
+                Spacer(Modifier.height(6.dp))
+                Text(repo.t("Token 只需要该私有仓库的 Contents 读写权限；只保存在本机，不写入备份与云端文件。", "The token needs Contents read/write on that private repository only. It is stored on this device and never written to backups or the cloud file."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(repo.t("启动时自动拉取", "Auto pull at launch"), style = MaterialTheme.typography.bodyLarge)
+                        Text(repo.t("启动后在后台拉取并合并云端改动", "Pull and merge cloud changes in background at launch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = autoPull, onCheckedChange = { autoPull = it })
+                }
+                Spacer(Modifier.height(10.dp))
+                SBButton(repo.t("保存配置", "Save configuration"), {
+                    repo.saveSync(buildCfg())
+                    repo.toast(repo.t("已保存同步配置", "Sync configuration saved"))
+                }, Modifier.fillMaxWidth(), primary = false)
+            }
+            Spacer(Modifier.height(12.dp))
+            SBCard {
+                Text(repo.t("同步操作", "Actions"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                SBButton(repo.t("一键同步", "Sync now"), {
+                    repo.saveSync(buildCfg())
+                    scope.launch { repo.doSync() }
+                }, Modifier.fillMaxWidth(), enabled = !repo.busy, icon = Icons.Rounded.Sync)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SBButton(repo.t("拉取云端", "Pull from cloud"), {
+                        repo.saveSync(buildCfg())
+                        scope.launch { repo.doPull() }
+                    }, Modifier.weight(1f), primary = false, enabled = !repo.busy, icon = Icons.Rounded.FileDownload)
+                    SBButton(repo.t("推送到云端", "Push to cloud"), {
+                        repo.saveSync(buildCfg())
+                        scope.launch { repo.doPush() }
+                    }, Modifier.weight(1f), primary = false, enabled = !repo.busy, icon = Icons.Rounded.FileUpload)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(repo.t("合并规则：按考试 id 比较更新时间，新的覆盖旧的；删除会记录 tombstone 并传播；同一条记录两边更新时间相同但内容不同会弹窗让你选择云端或本地。", "Merge rules: exams are matched by id and the newer updatedAt wins; deletions are recorded as tombstones and propagate; if both sides changed the same item with the same timestamp, you choose cloud or local."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// ---------- entry ----------
+
+@Composable
+fun EntryScreen(repo: Repo) {
+    val existing = repo.editingId?.let { id -> repo.state.exams.firstOrNull { it.id == id } }
+    val idKey = existing?.id
+    val subjects = repo.state.subjects
+    var name by remember(idKey) { mutableStateOf(existing?.name ?: "") }
+    var date by remember(idKey) { mutableStateOf(existing?.date ?: today()) }
+    var type by remember(idKey) { mutableStateOf(existing?.type ?: "模考") }
+    var single by remember(idKey) { mutableStateOf(existing?.partial == true) }
+    var classRank by remember(idKey) { mutableStateOf(existing?.ranks?.get("class")?.toString() ?: "") }
+    var gradeRank by remember(idKey) { mutableStateOf(existing?.ranks?.get("grade")?.toString() ?: "") }
+    var note by remember(idKey) { mutableStateOf(existing?.note ?: "") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val scoreText = remember(idKey) {
+        mutableStateMapOf<String, String>().apply {
+            subjects.forEach { s -> existing?.scores?.get(s.id)?.let { this[s.id] = fmtNum(it) } }
+        }
+    }
+    val picked = remember(idKey) {
+        mutableStateMapOf<String, Boolean>().apply {
+            subjects.forEach { s -> this[s.id] = existing == null || existing.scores.containsKey(s.id) }
+        }
+    }
+    val shownSubjects = if (single) subjects.filter { picked[it.id] == true } else subjects
+    val total = shownSubjects.mapNotNull { scoreText[it.id]?.trim()?.toDoubleOrNull() }.sum()
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
+        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.sub = null }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SBField(name, { name = it }, repo.t("考试名称", "Exam name"), Modifier.fillMaxWidth(), placeholder = repo.t("如：高三第一次月考", "e.g. Senior 3 first monthly exam"))
+            SBField(date, { date = it }, repo.t("日期（yyyy-MM-dd）", "Date (yyyy-MM-dd)"), Modifier.fillMaxWidth())
+            Column {
+                Text(repo.t("类型", "Type"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TYPES.forEach { t -> Chip(typeLabel(repo, t), type == t) { type = t } }
+                }
+            }
+            Column {
+                Text(repo.t("模式", "Mode"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                PillSeg(listOf(repo.t("全科", "All subjects"), repo.t("单科", "Single subject")), if (single) 1 else 0) { single = it == 1 }
+            }
+            if (single) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    subjects.forEach { s -> Chip(s.name, picked[s.id] == true) { picked[s.id] = !(picked[s.id] ?: true) } }
+                }
+            }
+            SBCard {
+                Text(repo.t("分数", "Scores"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                if (shownSubjects.isEmpty()) Text(repo.t("请先选择科目", "Select a subject first"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                shownSubjects.forEach { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(s.color)))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(repo.t("满分 ", "Full ") + fmtNum(s.full), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        SBField(scoreText[s.id] ?: "", { v -> scoreText[s.id] = v }, repo.t("分数", "Score"), Modifier.width(130.dp), numeric = true)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SBField(classRank, { classRank = it.filter { c -> c.isDigit() } }, repo.t("班排", "Class rank"), Modifier.weight(1f), numeric = true)
+                SBField(gradeRank, { gradeRank = it.filter { c -> c.isDigit() } }, repo.t("年排", "Grade rank"), Modifier.weight(1f), numeric = true)
+            }
+            SBField(note, { note = it }, repo.t("备注", "Note"), Modifier.fillMaxWidth(), singleLine = false, maxLines = 3)
+            SBCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(repo.t("总分预览", "Total preview"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(fmtNum(total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SBButton(repo.t("保存", "Save"), {
+                    val map = mutableMapOf<String, Double>()
+                    shownSubjects.forEach { s ->
+                        val v = scoreText[s.id]?.trim()?.toDoubleOrNull()
+                        if (v != null && v >= 0.0) map[s.id] = v
+                    }
+                    when {
+                        name.isBlank() -> repo.toast(repo.t("请填写考试名称", "Enter an exam name"))
+                        map.isEmpty() -> repo.toast(repo.t("请至少填写一科分数", "Enter at least one score"))
+                        else -> {
+                            val ranks = mutableMapOf<String, Int>()
+                            classRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["class"] = it }
+                            gradeRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["grade"] = it }
+                            val now = System.currentTimeMillis()
+                            val exam = Exam(
+                                id = existing?.id ?: uid("e"),
+                                date = date.trim().ifEmpty { today() },
+                                name = name.trim(),
+                                type = type,
+                                mode = if (single) "single" else "full",
+                                partial = single,
+                                scores = map,
+                                ranks = ranks,
+                                note = note.trim(),
+                                createdAt = existing?.createdAt ?: now,
+                                updatedAt = now
+                            )
+                            repo.saveExam(exam)
+                            repo.editingId = null
+                            repo.sub = null
+                            repo.toast(repo.t("已保存", "Saved"))
+                        }
+                    }
+                }, Modifier.weight(1f), icon = Icons.Rounded.Check)
+                if (existing != null) {
+                    SBButton(repo.t("删除", "Delete"), { confirmDelete = true }, Modifier.weight(1f), primary = false, danger = true, icon = Icons.Rounded.Delete)
+                }
+            }
+        }
+    }
+    if (confirmDelete && existing != null) {
+        ConfirmDialog(
+            title = repo.t("删除考试", "Delete exam"),
+            message = repo.t("确定删除「", "Delete \"") + existing.name + repo.t("」？此操作会同步到云端。", "\"? This deletion syncs to the cloud."),
+            confirmText = repo.t("删除", "Delete"), dismissText = repo.t("取消", "Cancel"), danger = true,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                repo.deleteExam(existing.id)
+                confirmDelete = false
+                repo.editingId = null
+                repo.sub = null
+                repo.toast(repo.t("已删除", "Deleted"))
+            }
+        )
+    }
+}

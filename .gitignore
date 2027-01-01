@@ -1,0 +1,13 @@
+# local reverse-engineering archive
+reverse/
+unzipped/
+apktool_out/
+jadx_out/
+ref/
+# android build outputs
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
