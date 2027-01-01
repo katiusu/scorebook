@@ -11,14 +11,28 @@ android {
         applicationId = "io.github.scorebook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.0-dev.3"
+        versionCode = 7
+        versionName = "1.3.0"
         val commit = (project.findProperty("buildCommit") as String?) ?: ""
         buildConfigField("String", "GIT_COMMIT", "\"$commit\"")
+    }
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (!System.getenv("SIGNING_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

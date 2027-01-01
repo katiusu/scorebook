@@ -1573,11 +1573,11 @@ fun AboutScreen(repo: Repo) {
                         Modifier.size(112.dp).graphicsLayer { alpha = glow; scaleX = logoScale; scaleY = logoScale }
                             .clip(CircleShape).background(cs.primary.copy(alpha = 0.18f))
                     )
-                    Surface(shape = RoundedCornerShape(30.dp), color = Color(0xFF6750A4), modifier = Modifier.size(78.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }) {
-                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
-                            Image(painter = painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(124.dp))
-                        }
-                    }
+                    Image(
+                        painter = painterResource(R.mipmap.ic_launcher),
+                        contentDescription = null,
+                        modifier = Modifier.size(78.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.clip(RoundedCornerShape(20.dp))
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(repo.t("成绩本", "Scorebook"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

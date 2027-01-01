@@ -2,9 +2,9 @@
 
 Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin + Jetpack Compose 实现，不使用 WebView 或 Web 技术。
 
-- 包名 `io.github.scorebook`，版本 `1.3.0-dev.3`（versionCode 6），Apache-2.0。
+- 包名 `io.github.scorebook`，版本 `1.3.0`（versionCode 7），Apache-2.0。
 - 只支持 Android 8.0+（minSdk 26），应用完全离线可用。
-- 自适应启动器图标带 Monet 单色主题层，状态栏与导航栏沉浸式适配。
+- 启动器图标沿用原版蓝紫渐变成绩折线样式，状态栏与导航栏沉浸式适配。
 
 ## 功能
 
@@ -21,7 +21,7 @@ Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin
 
 ## 构建
 
-APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`），产物为 `scorebook-debug-apk`。本地不安装 Android SDK/Gradle 工具链；推送 main、PR 或手动触发 workflow 即可在 Actions 页面下载 APK。
+APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
 
 ## 数据与旧版
 
