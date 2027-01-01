@@ -362,14 +362,14 @@ fun ScorebookApp(repo: Repo) {
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
+                enter = slideInVertically(spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
                 exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140))
             ) { BottomBar(repo) }
         },
         floatingActionButton = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(tween(200)),
+                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f) + fadeIn(tween(200)),
                 exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
             ) {
                 FloatingActionButton(
@@ -469,7 +469,7 @@ fun AppearIn(index: Int = 0, modifier: Modifier = Modifier, content: @Composable
         shown = true
     }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(360, easing = FastOutSlowInEasing), label = "appearA")
-    val dy by animateFloatAsState(if (shown) 0f else 28f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "appearY")
+    val dy by animateFloatAsState(if (shown) 0f else 28f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "appearY")
     Box(modifier.graphicsLayer { alpha = a; translationY = dy * density }) { content() }
 }
 
@@ -491,12 +491,12 @@ fun BottomBar(repo: Repo) {
         val targetX = itemW * selectedIdx + (itemW - 64.dp) / 2
         val indicatorX by animateDpAsState(
             targetValue = targetX,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
             label = "navIndicatorX"
         )
         val indicatorW by animateDpAsState(
             targetValue = 64.dp,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
             label = "navIndicatorW"
         )
         Box(
@@ -509,7 +509,7 @@ fun BottomBar(repo: Repo) {
                 val selected = repo.tab == id
                 val iconScale by animateFloatAsState(
                     targetValue = if (selected) 1.14f else 1f,
-                    animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium),
                     label = "navIconScale"
                 )
                 NavigationBarItem(
@@ -558,7 +558,7 @@ fun SBCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "cardA")
-    val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "cardY")
+    val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "cardY")
     Card(
         modifier = modifier.fillMaxWidth().graphicsLayer { alpha = a; translationY = dy * density },
         shape = RoundedCornerShape(24.dp),
@@ -651,7 +651,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     )
     val scale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.96f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
         label = "chipScale"
     )
     Box(
@@ -670,7 +670,7 @@ fun PillSeg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         val itemW = maxWidth / options.size
         val pos by animateFloatAsState(
             targetValue = selected.toFloat(),
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
             label = "segPos"
         )
         Box(
@@ -686,7 +686,7 @@ fun PillSeg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                 )
                 val scale by animateFloatAsState(
                     targetValue = if (sel) 1f else 0.94f,
-                    animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
                     label = "segScale"
                 )
                 Box(
@@ -1439,7 +1439,7 @@ fun UpdateBlock(repo: Repo) {
     val u = repo.update
     val info = u?.info
     val buildCommit = BuildConfig.GIT_COMMIT.take(7).ifEmpty { repo.t("本地构建", "local build") }
-    Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow))) {
+    Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))) {
     Text(repo.t("当前版本 v", "Current version v") + APP_VERSION + " · " + repo.t("构建 ", "build ") + buildCommit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
     when {
@@ -1493,7 +1493,7 @@ fun SettingsScreen(repo: Repo) {
                         val sel = repo.accent == a
                         val sc by animateFloatAsState(
                             targetValue = if (sel) 1.08f else 1f,
-                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                            animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
                             label = "accentScale"
                         )
                         Box(
@@ -1504,7 +1504,7 @@ fun SettingsScreen(repo: Repo) {
                         ) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = sel,
-                                enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f) + fadeIn(tween(160)),
+                                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.3f) + fadeIn(tween(160)),
                                 exit = scaleOut(tween(140)) + fadeOut(tween(100))
                             ) {
                                 Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -1901,7 +1901,7 @@ fun EntryScreen(repo: Repo) {
     val total = shownSubjects.mapNotNull { scoreText[it.id]?.trim()?.toDoubleOrNull() }.sum()
     val shownTotal by animateFloatAsState(
         targetValue = total.toFloat(),
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "entryTotal"
     )
 

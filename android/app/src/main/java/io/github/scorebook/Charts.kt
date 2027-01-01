@@ -217,19 +217,21 @@ private fun SChartCanvas(
             cur = target
             prev = null
             t.snapTo(0f)
-            t.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+            t.animateTo(1f, tween(860, easing = FastOutSlowInEasing))
         } else if (c != target) {
             prev = c
             cur = target
             t.snapTo(0f)
-            t.animateTo(1f, tween(660, easing = FastOutSlowInEasing))
+            t.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
         }
     }
     val selScale by animateFloatAsState(
         targetValue = if (selected != null) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
         label = "chartSelScale"
     )
+    var lastSel by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(selected) { if (selected != null) lastSel = selected }
     val pulse = rememberInfiniteTransition(label = "chartPulse")
     val pulseValue by pulse.animateFloat(
         initialValue = 0f,
@@ -243,7 +245,7 @@ private fun SChartCanvas(
         modifier = modifier.pointerInput(target) {
             detectTapGestures { tap ->
                 val left = 44.dp.toPx()
-                val right = 12.dp.toPx()
+                val right = 32.dp.toPx()
                 val pw = size.width - left - right
                 if (pw <= 0f) return@detectTapGestures
                 val n = target.n
@@ -257,8 +259,8 @@ private fun SChartCanvas(
         }
     ) {
         val left = 44.dp.toPx()
-        val right = 12.dp.toPx()
-        val top = 16.dp.toPx()
+        val right = 32.dp.toPx()
+        val top = 30.dp.toPx()
         val bottom = 28.dp.toPx()
         val pw = size.width - left - right
         val ph = size.height - top - bottom
@@ -329,7 +331,8 @@ private fun SChartCanvas(
             }
         } else c.dots.map { it.pos }
         val dotScreens = dotPos.map { Offset(left + it.x * pw, top + it.y * ph) }
-        val sel = curSelected.value?.takeIf { it in c.dots.indices }
+        val activeSel = curSelected.value?.takeIf { it in c.dots.indices }
+        val sel = activeSel ?: lastSel?.takeIf { it in c.dots.indices }
         val render: DrawScope.() -> Unit = {
             if (c.lineCount >= 2) {
                 val linePath = Path().apply {
@@ -358,18 +361,24 @@ private fun SChartCanvas(
                 val alpha = if (morph) 1f else rp
                 if (alpha > 0.001f && bounce > 0.001f) {
                     val base = if (d.isNull) nullColor else color
-                    drawCircle(Color.White, radius = 5.dp.toPx() * bounce, center = dotScreens[i], alpha = alpha)
-                    drawCircle(base, radius = (if (d.isNull) 3f else 3.5f) * bounce * px, center = dotScreens[i], alpha = alpha)
+                    val grow = if (sel == i && selScale > 0.001f) 1f + 0.22f * selScale else 1f
+                    drawCircle(Color.White, radius = 5.dp.toPx() * bounce * grow, center = dotScreens[i], alpha = alpha)
+                    drawCircle(base, radius = (if (d.isNull) 3f else 3.5f) * bounce * grow * px, center = dotScreens[i], alpha = alpha)
                 }
             }
             if (sel != null && selScale > 0.01f) {
                 val center = dotScreens[sel]
                 val selColor = if (c.dots[sel].isNull) nullColor else color
-                val pr = pulseValue
-                drawCircle(selColor.copy(alpha = 0.22f * (1f - pr)), radius = (13f + 10f * pr).dp.toPx() * selScale, center = center)
-                drawCircle(selColor.copy(alpha = 0.20f), radius = 13.dp.toPx() * selScale, center = center)
-                drawCircle(Color.White, radius = 6.5.dp.toPx() * selScale, center = center)
-                drawCircle(selColor, radius = 4.5.dp.toPx() * selScale, center = center)
+                val active = activeSel != null
+                if (active) {
+                    val p1 = pulseValue
+                    val p2 = (pulseValue + 0.5f) % 1f
+                    drawCircle(selColor.copy(alpha = 0.20f * (1f - p1) * selScale), radius = (13f + 11f * p1).dp.toPx() * selScale, center = center)
+                    drawCircle(selColor.copy(alpha = 0.14f * (1f - p2) * selScale), radius = (13f + 11f * p2).dp.toPx() * selScale, center = center)
+                }
+                drawCircle(selColor.copy(alpha = 0.20f * selScale), radius = 13.dp.toPx() * selScale, center = center)
+                drawCircle(Color.White, radius = 6.5.dp.toPx() * selScale, center = center, alpha = selScale.coerceIn(0f, 1f))
+                drawCircle(selColor, radius = 4.5.dp.toPx() * selScale, center = center, alpha = selScale.coerceIn(0f, 1f))
             }
         }
         if (!morph) {
@@ -391,7 +400,8 @@ private fun SChartCanvas(
             }
         }
         if (!morph) {
-            clipRect(left = left - 8.dp.toPx(), top = 0f, right = left + pw * prog + 8.dp.toPx(), bottom = size.height) { drawDots() }
+            val m = 36.dp.toPx()
+            clipRect(left = left - m, top = 0f, right = left + pw * prog + m, bottom = size.height) { drawDots() }
         } else {
             drawDots()
         }
