@@ -17,7 +17,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.3.0"
+const val APP_VERSION = "1.3.1"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -153,7 +153,7 @@ private fun parseExam(o: JSONObject?): Exam? {
         name = o.optString("name", "考试"),
         type = o.optString("type", "模考"),
         mode = o.optString("mode", "full"),
-        partial = o.optBoolean("partial", false),
+        partial = o.optBoolean("partial", o.optString("mode", "full") == "single"),
         scores = scores,
         ranks = ranks,
         note = o.optString("note", ""),

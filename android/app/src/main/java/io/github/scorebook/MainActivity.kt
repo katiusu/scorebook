@@ -718,7 +718,9 @@ fun ConflictDialog(repo: Repo) {
 fun HomeScreen(repo: Repo, onNew: () -> Unit) {
     val state = repo.state
     val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt })
-    val latest = exams.firstOrNull()
+    val fullExams = exams.filter { !it.partial && it.scores.isNotEmpty() }
+    val latest = fullExams.firstOrNull() ?: exams.firstOrNull()
+    val latestPartial = latest?.partial == true
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
         PageHead(
             repo.t("成绩本", "Scorebook"), repo.t("记录每一次进步", "Track every step"),
@@ -736,8 +738,8 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                 }
             }
         } else {
-            val total = latest.scores.values.sum()
-            val prev = exams.drop(1).firstOrNull { it.scores.isNotEmpty() }
+            val total = if (latestPartial) 0.0 else latest.scores.values.sum()
+            val prev = if (latestPartial) null else fullExams.drop(1).firstOrNull()
             val delta = prev?.let { total - it.scores.values.sum() }
             val animatedTotal by animateFloatAsState(
                 targetValue = total.toFloat(),
@@ -749,27 +751,31 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(latest.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Text(latest.date + " · " + typeLabel(repo, latest.type), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(latest.date + " · " + typeLabel(repo, latest.type) + (if (latestPartial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(typeLabel(repo, latest.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                        Spacer(Modifier.weight(1f))
-                        if (delta != null) {
-                            val up = delta >= 0
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                                Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                    if (!latestPartial) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                            Spacer(Modifier.weight(1f))
+                            if (delta != null) {
+                                val up = delta >= 0
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
+                    } else {
+                        Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val target = state.settings.targetTotal
-                    if (target != null && target > 0) {
+                    if (!latestPartial && target != null && target > 0) {
                         Spacer(Modifier.height(10.dp))
                         val prog by animateFloatAsState(
                             targetValue = (total / target).toFloat().coerceIn(0f, 1f),
@@ -810,7 +816,7 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                                     Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(e.date + " · " + typeLabel(repo, e.type), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(fmtNum(e.scores.values.sum()), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(examHeadline(repo, e), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -852,6 +858,11 @@ fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
     }
 }
 
+fun examHeadline(repo: Repo, e: Exam): String =
+    if (!e.partial) fmtNum(e.scores.values.sum())
+    else if (e.scores.size == 1) fmtNum(e.scores.values.first())
+    else repo.t("单科", "Single")
+
 @Composable
 fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
     SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)) {
@@ -860,7 +871,7 @@ fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
                 Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(e.date + " · " + typeLabel(repo, e.type) + (if (e.partial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(fmtNum(e.scores.values.sum()), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(examHeadline(repo, e), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         }
         if (e.scores.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
@@ -886,12 +897,13 @@ fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
 fun TrendScreen(repo: Repo) {
     val state = repo.state
     val exams = state.exams.filter { it.scores.isNotEmpty() }.sortedWith(compareBy<Exam> { it.date }.thenBy { it.createdAt })
+    val fullExams = exams.filter { !it.partial }
     var mode by remember { mutableIntStateOf(0) }
     var subjectIndex by remember { mutableIntStateOf(0) }
     val si = subjectIndex.coerceIn(0, maxOf(0, state.subjects.size - 1))
     val subject = state.subjects.getOrNull(si)
     val points: List<Pair<String, Double>> = when (mode) {
-        0 -> exams.map { it.date to it.scores.values.sum() }
+        0 -> fullExams.map { it.date to it.scores.values.sum() }
         1 -> if (subject == null) emptyList() else exams.mapNotNull { e -> e.scores[subject.id]?.let { e.date to it } }
         2 -> exams.mapNotNull { e -> e.ranks["class"]?.let { e.date to it.toDouble() } }
         else -> exams.mapNotNull { e -> e.ranks["grade"]?.let { e.date to it.toDouble() } }
@@ -1141,7 +1153,8 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
 fun StatsScreen(repo: Repo) {
     val state = repo.state
     val exams = state.exams.filter { it.scores.isNotEmpty() }
-    val totals = exams.map { it.scores.values.sum() }
+    val fullSorted = exams.filter { !it.partial }.sortedWith(compareBy<Exam> { it.date }.thenBy { it.createdAt })
+    val totals = fullSorted.map { it.scores.values.sum() }
     val avg = if (totals.isEmpty()) 0.0 else totals.average()
     val best = totals.maxOrNull() ?: 0.0
     val latest = totals.lastOrNull()
@@ -1897,7 +1910,7 @@ fun EntryScreen(repo: Repo) {
             SBField(note, { note = it }, repo.t("备注", "Note"), Modifier.fillMaxWidth(), singleLine = false, maxLines = 3)
             SBCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(repo.t("总分预览", "Total preview"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(if (single) repo.t("分数合计（不计入总分）", "Subtotal (not a total)") else repo.t("总分预览", "Total preview"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     Text(fmtNum(Math.round(shownTotal * 10) / 10.0), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
