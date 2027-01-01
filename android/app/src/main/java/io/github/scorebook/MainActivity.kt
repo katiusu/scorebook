@@ -3,6 +3,7 @@
 package io.github.scorebook
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -148,6 +149,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -164,6 +167,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -1429,6 +1433,18 @@ fun SettingsScreen(repo: Repo) {
 @Composable
 fun AboutScreen(repo: Repo) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
+    val logoBitmap: ImageBitmap? = remember {
+        runCatching {
+            val d = ctx.getDrawable(R.mipmap.ic_launcher) ?: return@runCatching null
+            val size = 256
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            d.setBounds(0, 0, size, size)
+            d.draw(c)
+            bmp.asImageBitmap()
+        }.getOrNull()
+    }
     val pulse = rememberInfiniteTransition(label = "aboutPulse")
     val logoScale by pulse.animateFloat(
         initialValue = 0.96f, targetValue = 1.06f,
@@ -1454,11 +1470,21 @@ fun AboutScreen(repo: Repo) {
                         Modifier.size(112.dp).graphicsLayer { alpha = glow; scaleX = logoScale; scaleY = logoScale }
                             .clip(CircleShape).background(cs.primary.copy(alpha = 0.18f))
                     )
-                    Image(
-                        painter = painterResource(R.mipmap.ic_launcher),
-                        contentDescription = null,
-                        modifier = Modifier.size(78.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.clip(RoundedCornerShape(20.dp))
-                    )
+                    if (logoBitmap != null) {
+                        Image(
+                            bitmap = logoBitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(78.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.clip(RoundedCornerShape(20.dp))
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(54.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(repo.t("成绩本", "Scorebook"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -1539,6 +1565,47 @@ fun AboutScreen(repo: Repo) {
                 }
             }
             AppearIn(4) {
+                SBCard {
+                    Text(repo.t("贡献者", "Contributors"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openUrl(repo.ctx, "https://github.com/katiusu") }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.avatar_katiusu),
+                            contentDescription = repo.t("贡献者头像", "Contributor avatar"),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(44.dp).clip(CircleShape)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(repo.t("远方缘分的天空", "远方缘分的天空"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text("@katiusu", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openUrl(repo.ctx, "https://github.com/ZhengERen") }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.avatar_zhengeren),
+                            contentDescription = repo.t("贡献者头像", "Contributor avatar"),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(44.dp).clip(CircleShape)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(repo.t("正e人", "正e人"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text("@ZhengERen", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+                }
+            }
+            AppearIn(5) {
                 SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.sub = "credits" }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Code, contentDescription = null, tint = cs.primary)
@@ -1551,7 +1618,7 @@ fun AboutScreen(repo: Repo) {
                     }
                 }
             }
-            AppearIn(5) {
+            AppearIn(6) {
                 SBCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
