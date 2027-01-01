@@ -2,7 +2,7 @@
 
 Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin + Jetpack Compose 实现，不使用 WebView 或 Web 技术。
 
-- 包名 `io.github.scorebook`，版本 `1.4.0-dev.6`（versionCode 13），Apache-2.0。
+- 包名 `io.github.scorebook`，版本 `1.4.0-dev.7`（versionCode 14），Apache-2.0。
 - 只支持 Android 8.0+（minSdk 26），应用完全离线可用。
 - 启动器图标沿用原版蓝紫渐变成绩折线样式，状态栏与导航栏沉浸式适配。
 
@@ -18,7 +18,7 @@ Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin
 - **关于（二级页）**：版本与构建提交、检查更新、GitHub 仓库、贡献者（头像、昵称与 @ 账号，点击跳转 GitHub 个人页：远方缘分的天空 @katiusu、正e人 @ZhengERen）、开源致谢（独立二级页，列出名称与地址）、许可证与隐私。
 - **备份**：SAF 导出/导入 JSON 文件、复制备份文本、粘贴导入文本、兼容旧版备份文本；清空数据会写入 tombstone 以便同步传播。我的页删除科目会先弹出警告（该科成绩与排名会从所有考试移除并同步到云端，不可恢复），关闭确认不做更改。
 - **GitHub 同步**：向任意私有仓库 + 分支 + 路径（默认 `data/scorebook.json`）整份同步；按考试 id 与 `updatedAt` 合并、tombstone 标记删除；冲突时弹窗选择云端或本地；Fine-grained PAT 只存本机；支持手动拉取/推送/一键同步与启动自动拉取。
-- **网络与更新检查**：只有配置同步或检查更新时才会联网；更新检查使用 GitHub API（最新 Release，若无 Release 则比较 main 最新提交与构建提交）。
+- **网络与更新检查**：只有配置同步或检查更新时才会联网；更新检查优先读取 GitHub Atom 源（`releases.atom` 与 `commits/main.atom`，无需 token 且不受匿名 API 限流），失败时回退 GitHub API；先比较最新 Release（含开发版预发布）与当前版本，没有更新的 Release 时再比较 main 最新提交与安装包构建提交，并修正了预发布版本号的数值比较。
 - **动画始终开启且平滑细腻**：页面方向感知切换、底部导航滑动指示器、列表交错入场与位移动画、数字滚动、折线 morph、颜色平滑过渡等，没有关闭动画的开关。
 
 ## 构建

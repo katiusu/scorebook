@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.scorebook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.4.0-dev.6"
+        versionCode = 14
+        versionName = "1.4.0-dev.7"
         val commit = (project.findProperty("buildCommit") as String?) ?: ""
         buildConfigField("String", "GIT_COMMIT", "\"$commit\"")
     }

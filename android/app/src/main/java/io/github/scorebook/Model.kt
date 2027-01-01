@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.6"
+const val APP_VERSION = "1.4.0-dev.7"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -454,7 +454,7 @@ fun parseRepo(text: String): String? {
 
 private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-private fun req(method: String, url: String, token: String? = null, body: String? = null): Pair<Int, String> {
+private fun req(method: String, url: String, token: String? = null, body: String? = null, accept: String = "application/vnd.github+json"): Pair<Int, String> {
     var c: HttpURLConnection? = null
     try {
         c = URL(url).openConnection() as HttpURLConnection
@@ -462,7 +462,7 @@ private fun req(method: String, url: String, token: String? = null, body: String
         c.connectTimeout = 15000
         c.readTimeout = 20000
         c.instanceFollowRedirects = true
-        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("Accept", accept)
         c.setRequestProperty("User-Agent", "scorebook-android")
         c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         if (!token.isNullOrEmpty()) c.setRequestProperty("Authorization", "Bearer " + token)
@@ -513,12 +513,13 @@ fun putRemote(repoText: String, branch: String, path: String, token: String, sta
 }
 
 fun semverCompare(a: String, b: String): Int {
-    fun parts(s: String): Pair<List<Int>, String> {
+    fun parts(s: String): Pair<List<Int>, List<String>> {
         val core = s.trim().removePrefix("v").removePrefix("V")
         val main = core.substringBefore("-").substringBefore("+")
         val pre = if (core.contains("-")) core.substringAfter("-").substringBefore("+") else ""
         val nums = main.split(".").map { it.toIntOrNull() ?: 0 }
-        return nums to pre
+        val ids = if (pre.isEmpty()) emptyList() else pre.split(".")
+        return nums to ids
     }
     val (an, ap) = parts(a)
     val (bn, bp) = parts(b)
@@ -527,35 +528,118 @@ fun semverCompare(a: String, b: String): Int {
         val y = bn.getOrElse(i) { 0 }
         if (x != y) return x.compareTo(y)
     }
-    if (ap == bp) return 0
+    if (ap.isEmpty() && bp.isEmpty()) return 0
     if (ap.isEmpty()) return 1
     if (bp.isEmpty()) return -1
-    return ap.compareTo(bp)
+    for (i in 0 until minOf(ap.size, bp.size)) {
+        val x = ap[i]
+        val y = bp[i]
+        if (x == y) continue
+        val xn = x.toIntOrNull()
+        val yn = y.toIntOrNull()
+        if (xn != null && yn != null) return xn.compareTo(yn)
+        if (xn != null) return -1
+        if (yn != null) return 1
+        return x.compareTo(y)
+    }
+    return ap.size.compareTo(bp.size)
 }
 
+private fun xmlUnescape(s: String): String = s
+    .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
+    .replace("&#39;", "'").replace("&amp;", "&")
+
+private fun firstAtomEntry(xml: String): String? =
+    Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.getOrNull(1)
+
+private fun atomLink(entry: String): String =
+    Regex("<link[^>]*href=\"([^\"]+)\"[^>]*>").find(entry)?.groupValues?.getOrNull(1)?.let { xmlUnescape(it) } ?: ""
+
+private fun atomTitle(entry: String): String {
+    val raw = Regex("<title[^>]*>(.*?)</title>", RegexOption.DOT_MATCHES_ALL).find(entry)?.groupValues?.getOrNull(1) ?: ""
+    return xmlUnescape(raw.trim())
+}
+
+// 优先读取 GitHub Atom 源（无需 token，不受匿名 API 每小时 60 次限流），失败时回退 GitHub API。
 fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
-    val (code, text) = req("GET", "https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest")
-    if (code == 200) {
-        val o = JSONObject(text)
-        val tag = o.optString("tag_name", "").trim()
-        val v = tag.removePrefix("v").removePrefix("V")
-        val url = o.optString("html_url", "")
-        val title = o.optString("name", "").ifEmpty { tag }
-        val available = v.isNotEmpty() && semverCompare(v, currentVersion) > 0
-        return UpdateInfo(available, "release", v, "", url, title)
+    var apiError: Exception? = null
+    val releasesUrl = "https://github.com/" + UPDATE_REPO + "/releases.atom"
+    val commitsUrl = "https://github.com/" + UPDATE_REPO + "/commits/main.atom"
+
+    // 1) 最新 Release（含开发版预发布）：先查版本号，若比当前新则提示新版本。
+    var checkedRelease = false
+    try {
+        val (code, text) = req("GET", releasesUrl, accept = "application/atom+xml")
+        if (code == 200) {
+            checkedRelease = true
+            val entry = firstAtomEntry(text)
+            if (entry != null) {
+                val href = atomLink(entry)
+                val tag = if (href.contains("/releases/tag/")) href.substringAfterLast("/releases/tag/").substringBefore("?") else ""
+                val v = tag.removePrefix("v").removePrefix("V")
+                if (v.isNotEmpty() && semverCompare(v, currentVersion) > 0) {
+                    val title = atomTitle(entry).ifEmpty { tag }
+                    return UpdateInfo(true, "release", v, "", href, title)
+                }
+            }
+        }
+    } catch (e: Exception) {
+        apiError = e
     }
-    if (code != 404) throw SyncException("HTTP_" + code, "HTTP " + code)
-    val (c2, t2) = req("GET", "https://api.github.com/repos/" + UPDATE_REPO + "/commits/main")
-    if (c2 != 200) throw SyncException("HTTP_" + c2, "HTTP " + c2)
-    val o = JSONObject(t2)
-    val sha = o.optString("sha", "")
-    val short = sha.take(7)
-    val url = o.optString("html_url", "")
-    val commit = o.optJSONObject("commit")
-    val msg = (commit?.optString("message", "") ?: "").lineSequence().firstOrNull() ?: ""
-    val cur = buildCommit.trim().take(7)
-    val available = cur.isNotEmpty() && short.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
-    return UpdateInfo(available, "commit", "", short, url, msg)
+    if (!checkedRelease) {
+        try {
+            val (code, text) = req("GET", "https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest")
+            if (code == 200) {
+                val o = JSONObject(text)
+                val tag = o.optString("tag_name", "").trim()
+                val v = tag.removePrefix("v").removePrefix("V")
+                val url = o.optString("html_url", "")
+                val title = o.optString("name", "").ifEmpty { tag }
+                if (v.isNotEmpty() && semverCompare(v, currentVersion) > 0) {
+                    return UpdateInfo(true, "release", v, "", url, title)
+                }
+            } else if (code != 404) {
+                throw SyncException("HTTP_" + code, "HTTP " + code)
+            }
+        } catch (e: Exception) {
+            apiError = e
+        }
+    }
+
+    // 2) 没有更新的 Release：比较 main 最新提交与安装包的构建提交（开发版更新检测）。
+    try {
+        val (c, t) = req("GET", commitsUrl, accept = "application/atom+xml")
+        if (c == 200) {
+            val entry = firstAtomEntry(t)
+            val sha = entry?.let { Regex("Grit::Commit/([0-9a-fA-F]{7,40})").find(it)?.groupValues?.getOrNull(1) } ?: ""
+            if (sha.isNotEmpty()) {
+                val short = sha.take(7)
+                val href = entry?.let { atomLink(it) } ?: ""
+                val url = href.ifEmpty { "https://github.com/" + UPDATE_REPO + "/commit/" + sha }
+                val msg = entry?.let { atomTitle(it) } ?: ""
+                val cur = buildCommit.trim().take(7)
+                val available = cur.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
+                return UpdateInfo(available, "commit", "", short, url, msg)
+            }
+        }
+    } catch (e: Exception) {
+        apiError = e
+    }
+    try {
+        val (c2, t2) = req("GET", "https://api.github.com/repos/" + UPDATE_REPO + "/commits/main")
+        if (c2 != 200) throw SyncException("HTTP_" + c2, "HTTP " + c2)
+        val o = JSONObject(t2)
+        val sha = o.optString("sha", "")
+        val short = sha.take(7)
+        val url = o.optString("html_url", "")
+        val commit = o.optJSONObject("commit")
+        val msg = (commit?.optString("message", "") ?: "").lineSequence().firstOrNull() ?: ""
+        val cur = buildCommit.trim().take(7)
+        val available = cur.isNotEmpty() && short.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
+        return UpdateInfo(available, "commit", "", short, url, msg)
+    } catch (e: Exception) {
+        throw (apiError ?: e)
+    }
 }
 
 // ---------- app repository ----------
