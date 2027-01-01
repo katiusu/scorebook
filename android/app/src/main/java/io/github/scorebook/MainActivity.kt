@@ -12,7 +12,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -290,6 +291,18 @@ fun ScorebookApp(repo: Repo) {
     var trendMode by remember { mutableIntStateOf(0) }
     var trendSubjectIndex by remember { mutableIntStateOf(0) }
     var rankSubjectId by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<String?>(null) }
+
+    fun tryImport(raw: String?): Boolean {
+        val text = raw ?: ""
+        if (parseState(text) == null) return false
+        if (hasUserData(repo.state)) { pendingImport = text; return true }
+        if (repo.importText(text)) {
+            repo.toast(repo.t("已导入备份", "Backup imported"))
+            return true
+        }
+        return false
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -305,8 +318,7 @@ fun ScorebookApp(repo: Repo) {
         if (uri != null) {
             try {
                 val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                if (repo.importText(text ?: "")) repo.toast(repo.t("已导入备份", "Backup imported"))
-                else repo.toast(repo.t("不是有效的备份文件", "Invalid backup file"))
+                if (!tryImport(text)) repo.toast(repo.t("不是有效的备份文件", "Invalid backup file"))
             } catch (e: Exception) {
                 repo.toast(repo.t("导入失败", "Import failed"))
             }
@@ -325,12 +337,28 @@ fun ScorebookApp(repo: Repo) {
             repo.checkUpdate(silent = true)
         }
     }
-    BackHandler(enabled = repo.sub != null) { repo.sub = null }
+    val backProgress = remember { Animatable(0f) }
+    val canBack = repo.sub != null || repo.aiOpen
+    PredictiveBackHandler(enabled = canBack) { events ->
+        var committed = false
+        try {
+            events.collect { e -> backProgress.snapTo(e.progress.coerceIn(0f, 1f)) }
+            committed = true
+        } finally {
+            if (committed) {
+                backProgress.snapTo(0f)
+                if (repo.aiOpen) repo.aiOpen = false else repo.backSub()
+            } else {
+                scope.launch { backProgress.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)) }
+            }
+        }
+    }
 
-    val showBar = repo.sub == null
+    val showBar = repo.sub == null && !repo.aiOpen
     val route = repo.sub ?: repo.tab
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
@@ -345,7 +373,7 @@ fun ScorebookApp(repo: Repo) {
                 exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
             ) {
                 FloatingActionButton(
-                    onClick = { repo.editingId = null; repo.sub = "entry" },
+                    onClick = { repo.editingId = null; repo.rootSub("entry") },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     shape = RoundedCornerShape(18.dp)
@@ -356,6 +384,14 @@ fun ScorebookApp(repo: Repo) {
         Box(Modifier.fillMaxSize().padding(pad)) {
             AnimatedContent(
                 targetState = route,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val p = backProgress.value
+                    val s = 1f - 0.05f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - 0.08f * p
+                    translationX = 24.dp.toPx() * p
+                },
                 transitionSpec = {
                     val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks")
                     val enterSub = targetState in subRoutes && initialState !in subRoutes
@@ -372,11 +408,11 @@ fun ScorebookApp(repo: Repo) {
                 label = "page"
             ) { r ->
                 when (r) {
-                    "home" -> HomeScreen(repo) { repo.editingId = null; repo.sub = "entry" }
-                    "records" -> RecordsScreen(repo) { id -> repo.editingId = id; repo.sub = "entry" }
+                    "home" -> HomeScreen(repo) { repo.editingId = null; repo.rootSub("entry") }
+                    "records" -> RecordsScreen(repo) { id -> repo.editingId = id; repo.rootSub("entry") }
                     "trend" -> TrendScreen(repo, trendMode, { trendMode = it }, trendSubjectIndex, { trendSubjectIndex = it }) { sid ->
                         rankSubjectId = sid
-                        repo.sub = "ranks"
+                        repo.rootSub("ranks")
                     }
                     "stats" -> StatsScreen(repo)
                     "me" -> MineScreen(
@@ -390,8 +426,7 @@ fun ScorebookApp(repo: Repo) {
                         },
                         onPaste = {
                             val t = clipboard.getText()?.text ?: ""
-                            if (repo.importText(t)) repo.toast(repo.t("已导入备份", "Backup imported"))
-                            else repo.toast(repo.t("剪贴板里没有有效的备份文本", "No valid backup text in clipboard"))
+                            if (!tryImport(t)) repo.toast(repo.t("剪贴板里没有有效的备份文本", "No valid backup text in clipboard"))
                         }
                     )
                     "settings" -> SettingsScreen(repo)
@@ -406,6 +441,21 @@ fun ScorebookApp(repo: Repo) {
     }
 
     if (importDialog) PasteImportDialog(repo) { importDialog = false }
+    pendingImport?.let { text ->
+        ConfirmDialog(
+            title = repo.t("覆盖本机数据", "Overwrite local data"),
+            message = repo.t("导入备份会覆盖本机现有的考试、科目与目标设置，确定导入？", "Importing will overwrite existing exams, subjects and targets. Import anyway?"),
+            confirmText = repo.t("导入覆盖", "Overwrite"),
+            dismissText = repo.t("取消", "Cancel"),
+            danger = true,
+            onDismiss = { pendingImport = null },
+            onConfirm = {
+                if (repo.importText(text)) repo.toast(repo.t("已导入备份", "Backup imported"))
+                else repo.toast(repo.t("不是有效的备份文件", "Invalid backup file"))
+                pendingImport = null
+            }
+        )
+    }
     ConflictDialog(repo)
 }
 
@@ -464,7 +514,7 @@ fun BottomBar(repo: Repo) {
                 )
                 NavigationBarItem(
                     selected = selected,
-                    onClick = { repo.tab = id; repo.sub = null },
+                    onClick = { repo.tab = id; repo.closeSubs() },
                     icon = { Icon(icon, contentDescription = label, modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) },
                     label = { Text(label, maxLines = 1, softWrap = false, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
                     alwaysShowLabel = true,
@@ -738,7 +788,7 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
         PageHead(
             repo.t("成绩本", "Scorebook"), repo.t("记录每一次进步", "Track every step"),
             trailing = {
-                IconButton(onClick = { repo.sub = "settings" }) {
+                IconButton(onClick = { repo.rootSub("settings") }) {
                     Icon(Icons.Rounded.Settings, contentDescription = repo.t("设置", "Settings"))
                 }
             }
@@ -822,7 +872,7 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                     exams.take(3).forEachIndexed { idx, e ->
                         AppearIn(idx + 1) {
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { repo.editingId = e.id; repo.sub = "entry" }.padding(vertical = 8.dp, horizontal = 4.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { repo.editingId = e.id; repo.rootSub("entry") }.padding(vertical = 8.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
@@ -1002,11 +1052,12 @@ fun RankScreen(repo: Repo, subjectId: String?) {
     }
     val scopeName = if (subject == null) repo.t("总分", "Total") else subject.name
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
-        SubHead(scopeName + repo.t(" · 排名", " · Ranks")) { repo.sub = null }
+        SubHead(scopeName + repo.t(" · 排名", " · Ranks")) { repo.backSub() }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ChartCard(repo = repo, title = repo.t("班排", "Class rank"), points = classPoints, color = MaterialTheme.colorScheme.primary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth())
             ChartCard(repo = repo, title = repo.t("年排", "Grade rank"), points = gradePoints, color = MaterialTheme.colorScheme.tertiary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth())
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1168,7 +1219,7 @@ fun MineScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SBButton(repo.t("GitHub 同步", "GitHub sync"), { repo.sub = "sync" }, Modifier.weight(1f), primary = true, icon = Icons.Rounded.Sync)
+                    SBButton(repo.t("GitHub 同步", "GitHub sync"), { repo.rootSub("sync") }, Modifier.weight(1f), primary = true, icon = Icons.Rounded.Sync)
                     SBButton(repo.t("清空数据", "Clear data"), { clearDialog = true }, Modifier.weight(1f), primary = false, danger = true, icon = Icons.Rounded.Delete)
                 }
                 Spacer(Modifier.height(4.dp))
@@ -1262,6 +1313,27 @@ fun TargetDialog(repo: Repo, onDismiss: () -> Unit) {
             state.subjects.forEach { s -> state.settings.targets[s.id]?.let { this[s.id] = fmtNum(it) } }
         }
     }
+    var pendingTotal by remember { mutableStateOf<Double?>(null) }
+    var pendingMap by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    var pendingRemoved by remember { mutableStateOf<List<String>?>(null) }
+    val removedList = pendingRemoved
+    if (removedList != null) {
+        ConfirmDialog(
+            title = repo.t("清除目标", "Clear targets"),
+            message = repo.t("以下已有目标将被清除：", "These existing targets will be cleared: ") + removedList.joinToString("、") + repo.t("。确定清除？", ". Clear them?"),
+            confirmText = repo.t("清除", "Clear"),
+            dismissText = repo.t("取消", "Cancel"),
+            danger = true,
+            onDismiss = { pendingRemoved = null },
+            onConfirm = {
+                val now = System.currentTimeMillis()
+                repo.replaceState(repo.state.copy(settings = repo.state.settings.copy(targetTotal = pendingTotal, targets = pendingMap, updatedAt = now), updatedAt = now))
+                pendingRemoved = null
+                onDismiss()
+            }
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(repo.t("目标分数", "Targets")) },
@@ -1284,9 +1356,18 @@ fun TargetDialog(repo: Repo, onDismiss: () -> Unit) {
                     val v = targets[s.id]?.trim()?.toDoubleOrNull()
                     if (v != null && v > 0.0) map[s.id] = v
                 }
-                val now = System.currentTimeMillis()
-                repo.replaceState(repo.state.copy(settings = repo.state.settings.copy(targetTotal = t, targets = map, updatedAt = now), updatedAt = now))
-                onDismiss()
+                val removed = mutableListOf<String>()
+                if (state.settings.targetTotal != null && t == null) removed += repo.t("目标总分", "Total target")
+                state.subjects.forEach { s -> if (state.settings.targets.containsKey(s.id) && !map.containsKey(s.id)) removed += s.name }
+                if (removed.isEmpty()) {
+                    val now = System.currentTimeMillis()
+                    repo.replaceState(repo.state.copy(settings = repo.state.settings.copy(targetTotal = t, targets = map, updatedAt = now), updatedAt = now))
+                    onDismiss()
+                } else {
+                    pendingTotal = t
+                    pendingMap = map
+                    pendingRemoved = removed
+                }
             }) { Text(repo.t("保存", "Save")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(repo.t("取消", "Cancel")) } }
@@ -1297,6 +1378,29 @@ fun TargetDialog(repo: Repo, onDismiss: () -> Unit) {
 fun PasteImportDialog(repo: Repo, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var text by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<String?>(null) }
+    val pendingText = pending
+    if (pendingText != null) {
+        ConfirmDialog(
+            title = repo.t("覆盖本机数据", "Overwrite local data"),
+            message = repo.t("导入备份会覆盖本机现有的考试、科目与目标设置，确定导入？", "Importing will overwrite existing exams, subjects and targets. Import anyway?"),
+            confirmText = repo.t("导入覆盖", "Overwrite"),
+            dismissText = repo.t("取消", "Cancel"),
+            danger = true,
+            onDismiss = { pending = null },
+            onConfirm = {
+                if (repo.importText(pendingText)) {
+                    repo.toast(repo.t("已导入备份", "Backup imported"))
+                    pending = null
+                    onDismiss()
+                } else {
+                    repo.toast(repo.t("不是有效的备份文本", "Not valid backup text"))
+                    pending = null
+                }
+            }
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(repo.t("粘贴导入", "Paste import")) },
@@ -1311,7 +1415,11 @@ fun PasteImportDialog(repo: Repo, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
-                if (repo.importText(text)) {
+                if (parseState(text) == null) {
+                    repo.toast(repo.t("不是有效的备份文本", "Not valid backup text"))
+                } else if (hasUserData(repo.state)) {
+                    pending = text
+                } else if (repo.importText(text)) {
                     repo.toast(repo.t("已导入备份", "Backup imported"))
                     onDismiss()
                 } else {
@@ -1366,7 +1474,7 @@ fun UpdateBlock(repo: Repo) {
 @Composable
 fun SettingsScreen(repo: Repo) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
-        SubHead(repo.t("设置", "Settings")) { repo.sub = null }
+        SubHead(repo.t("设置", "Settings")) { repo.backSub() }
         Column(Modifier.padding(horizontal = 16.dp)) {
             SBCard {
                 Text(repo.t("外观", "Appearance"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1418,7 +1526,7 @@ fun SettingsScreen(repo: Repo) {
                 UpdateBlock(repo)
             }
             Spacer(Modifier.height(12.dp))
-            SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.sub = "about" }) {
+            SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.openSub("about") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(10.dp))
@@ -1427,6 +1535,7 @@ fun SettingsScreen(repo: Repo) {
                 }
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1457,7 +1566,7 @@ fun AboutScreen(repo: Repo) {
         label = "logoGlow"
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
-        SubHead(repo.t("关于", "About")) { repo.sub = "settings" }
+        SubHead(repo.t("关于", "About")) { repo.backSub() }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Box(
                 Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(32.dp)).background(
@@ -1606,7 +1715,7 @@ fun AboutScreen(repo: Repo) {
                 }
             }
             AppearIn(5) {
-                SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.sub = "credits" }) {
+                SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.openSub("credits") }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Code, contentDescription = null, tint = cs.primary)
                         Spacer(Modifier.width(10.dp))
@@ -1632,6 +1741,7 @@ fun AboutScreen(repo: Repo) {
             Spacer(Modifier.height(8.dp))
             Text(repo.t("成绩本 · 用 Kotlin 原生构建", "Scorebook · built natively with Kotlin"), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1644,7 +1754,7 @@ fun CreditsScreen(repo: Repo) {
         Triple("ui-moments", "MIT", "https://github.com/guanmo-ai/ui-moments")
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
-        SubHead(repo.t("开源致谢", "Credits")) { repo.sub = "about" }
+        SubHead(repo.t("开源致谢", "Credits")) { repo.backSub() }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items.forEachIndexed { i, c ->
                 AppearIn(i) {
@@ -1667,6 +1777,7 @@ fun CreditsScreen(repo: Repo) {
                 }
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1681,7 +1792,7 @@ fun SyncScreen(repo: Repo) {
     var autoPull by remember { mutableStateOf(s.autoPull) }
     fun buildCfg(): SyncCfg = s.copy(repo = repoText.trim(), branch = branchText.trim().ifEmpty { "main" }, path = pathText.trim().ifEmpty { "data/scorebook.json" }, token = tokenText.trim(), autoPull = autoPull)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
-        SubHead(repo.t("GitHub 同步", "GitHub sync")) { repo.sub = null }
+        SubHead(repo.t("GitHub 同步", "GitHub sync")) { repo.backSub() }
         Column(Modifier.padding(horizontal = 16.dp)) {
             SBCard {
                 val configured = parseRepo(s.repo) != null && s.token.isNotBlank()
@@ -1744,6 +1855,7 @@ fun SyncScreen(repo: Repo) {
                 Text(repo.t("合并规则：按考试 id 比较更新时间，新的覆盖旧的；删除会记录 tombstone 并传播；同一条记录两边更新时间相同但内容不同会弹窗让你选择云端或本地。", "Merge rules: exams are matched by id and the newer updatedAt wins; deletions are recorded as tombstones and propagate; if both sides changed the same item with the same timestamp, you choose cloud or local."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1754,7 +1866,6 @@ fun EntryScreen(repo: Repo) {
     val existing = repo.editingId?.let { id -> repo.state.exams.firstOrNull { it.id == id } }
     val idKey = existing?.id
     val subjects = repo.state.subjects
-    var aiOpen by remember { mutableStateOf(false) }
     var name by remember(idKey) { mutableStateOf(existing?.name ?: "") }
     var date by remember(idKey) { mutableStateOf(normalizeDate(existing?.date ?: today())) }
     var showPicker by remember { mutableStateOf(false) }
@@ -1844,9 +1955,9 @@ fun EntryScreen(repo: Repo) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
-        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.sub = null }
+        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.closeSubs() }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SBButton(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI"), { aiOpen = true }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.AutoAwesome)
+            SBButton(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI"), { repo.aiOpen = true }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.AutoAwesome)
             SBField(name, { name = it }, repo.t("考试名称", "Exam name"), Modifier.fillMaxWidth(), placeholder = repo.t("如：高三第一次月考", "e.g. Senior 3 first monthly exam"))
             SBField(
                 date,
@@ -1979,7 +2090,7 @@ fun EntryScreen(repo: Repo) {
                             )
                             repo.saveExam(exam)
                             repo.editingId = null
-                            repo.sub = null
+                            repo.closeSubs()
                             repo.toast(repo.t("已保存", "Saved"))
                         }
                     }
@@ -1989,15 +2100,16 @@ fun EntryScreen(repo: Repo) {
                 }
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
     AnimatedVisibility(
-        visible = aiOpen,
+        visible = repo.aiOpen,
         enter = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(240)),
         exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(160))
     ) {
-        AiFillPage(repo, subjects, { aiOpen = false }) { draft ->
+        AiFillPage(repo, subjects, { repo.aiOpen = false }) { draft ->
             applyDraft(draft)
-            aiOpen = false
+            repo.aiOpen = false
             repo.toast(repo.t("已导入，请检查后保存", "Imported; review and save"))
         }
     }
@@ -2044,7 +2156,7 @@ fun EntryScreen(repo: Repo) {
                 repo.deleteExam(existing.id)
                 confirmDelete = false
                 repo.editingId = null
-                repo.sub = null
+                repo.closeSubs()
                 repo.toast(repo.t("已删除", "Deleted"))
             }
         )
@@ -2067,7 +2179,6 @@ fun AiFillPage(
             copied = false
         }
     }
-    BackHandler { onClose() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
             SubHead(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI")) { onClose() }
@@ -2158,6 +2269,7 @@ fun AiFillPage(
                 }
             }
         }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 

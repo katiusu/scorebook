@@ -2,9 +2,9 @@
 
 Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin + Jetpack Compose 实现，不使用 WebView 或 Web 技术。
 
-- 包名 `io.github.scorebook`，版本 `1.4.0-dev.7`（versionCode 14），Apache-2.0。
+- 包名 `io.github.scorebook`，版本 `1.4.0-dev.8`（versionCode 15），Apache-2.0。
 - 只支持 Android 8.0+（minSdk 26），应用完全离线可用。
-- 启动器图标沿用原版蓝紫渐变成绩折线样式，状态栏与导航栏沉浸式适配。
+- 启动器图标沿用原版蓝紫渐变成绩折线样式；面向 Android 17（compileSdk / targetSdk 37）：全面 edge-to-edge 沉浸式（内容延伸至透明状态栏与手势导航栏下方）、启用预测性返回手势并支持手势跟手预览。
 
 ## 功能
 
@@ -19,11 +19,13 @@ Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin
 - **备份**：SAF 导出/导入 JSON 文件、复制备份文本、粘贴导入文本、兼容旧版备份文本；清空数据会写入 tombstone 以便同步传播。我的页删除科目会先弹出警告（该科成绩与排名会从所有考试移除并同步到云端，不可恢复），关闭确认不做更改。
 - **GitHub 同步**：向任意私有仓库 + 分支 + 路径（默认 `data/scorebook.json`）整份同步；按考试 id 与 `updatedAt` 合并、tombstone 标记删除；冲突时弹窗选择云端或本地；Fine-grained PAT 只存本机；支持手动拉取/推送/一键同步与启动自动拉取。
 - **网络与更新检查**：只有配置同步或检查更新时才会联网；更新检查优先读取 GitHub Atom 源（`releases.atom` 与 `commits/main.atom`，无需 token 且不受匿名 API 限流），失败时回退 GitHub API；先比较最新 Release（含开发版预发布）与当前版本，没有更新的 Release 时再比较 main 最新提交与安装包构建提交，并修正了预发布版本号的数值比较。
-- **动画始终开启且平滑细腻**：页面方向感知切换、底部导航滑动指示器、列表交错入场与位移动画、数字滚动、折线 morph、颜色平滑过渡等，没有关闭动画的开关。
+- **删除与覆盖确认**：删除考试、删除科目、清空所有数据、清空已有目标、导入备份覆盖本机数据等会丢失数据的操作一律先弹确认框，取消、点空白或返回键关闭时不做任何更改。
+- **返回栈与预测性返回**：顶部返回按钮、系统返回键与预测性返回手势统一走页面栈（关于 → 设置 → 来源页面；开源致谢 → 关于 → 设置；GitHub 同步 → 我的；排名 → 趋势；录入 → 来源页面；AI 填写覆盖层 → 录入页）。返回手势进行时页面会跟手缩放、淡出并位移，取消则回弹。
+- **动画始终开启且平滑细腻**：页面方向感知切换、底部导航滑动指示器、列表交错入场与位移动画、数字滚动、折线 morph、颜色平滑过渡等，没有关闭动画的开关。折线图数据点绘制在最上层：初次揭晓时逐点弹性放大落位，曲线变形时点沿路径移动并回弹；点选时弹簧放大、持续脉动光晕与扩散波纹（卡片图与全屏长图一致，灰色无排名点同样适用）。
 
 ## 构建
 
-APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
+APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`，JDK 21、Gradle 9.6.0、AGP 9.5.3、Kotlin 2.4.21、Compose BOM 2026.12.00、compileSdk/targetSdk 37），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
 
 ## 数据与旧版
 

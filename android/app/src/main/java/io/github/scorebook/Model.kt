@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.7"
+const val APP_VERSION = "1.4.0-dev.8"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -354,6 +354,9 @@ fun markDeleted(state: AppState, id: String, now: Long): AppState = state.copy(
     updatedAt = maxOf(state.updatedAt, now)
 )
 
+fun hasUserData(s: AppState): Boolean =
+    s.exams.isNotEmpty() || s.settings.targetTotal != null || s.settings.targets.isNotEmpty()
+
 fun stampImported(s: AppState, now: Long): AppState = s.copy(
     subjects = s.subjects.map { if (it.updatedAt > 0) it else it.copy(updatedAt = now) },
     exams = s.exams.map { if (it.updatedAt > 0) it else it.copy(updatedAt = if (it.createdAt > 0) it.createdAt else now, createdAt = if (it.createdAt > 0) it.createdAt else now) },
@@ -661,9 +664,19 @@ class Repo(val ctx: Context) {
     var busy by mutableStateOf(false)
     var conflict by mutableStateOf<ConflictInfo?>(null)
     var tab by mutableStateOf("home")
-    var sub by mutableStateOf<String?>(null)
+    var stack by mutableStateOf<List<String>>(emptyList())
+    val sub: String? get() = stack.lastOrNull()
+    var aiOpen by mutableStateOf(false)
     var editingId by mutableStateOf<String?>(null)
     var updateCheckedOnce = false
+
+    fun openSub(route: String) { stack = stack + route }
+    fun rootSub(route: String) { stack = listOf(route); aiOpen = false }
+    fun backSub() {
+        if (stack.lastOrNull() == "entry") aiOpen = false
+        stack = stack.dropLast(1)
+    }
+    fun closeSubs() { stack = emptyList(); aiOpen = false }
 
     fun t(zh: String, en: String): String = if (lang == "en") en else zh
 

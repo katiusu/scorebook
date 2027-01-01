@@ -3,8 +3,13 @@ package io.github.scorebook
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -69,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.abs
+import kotlin.math.sin
 
 /** One plotted point. [value] == null means "no rank" (gray dot, not connected). */
 data class ChartPoint(val date: String, val name: String, val value: Double?)
@@ -224,6 +230,13 @@ private fun SChartCanvas(
         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
         label = "chartSelScale"
     )
+    val pulse = rememberInfiniteTransition(label = "chartPulse")
+    val pulseValue by pulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "chartPulseValue"
+    )
     val curSelected = rememberUpdatedState(selected)
     val curOnSelect = rememberUpdatedState(onSelect)
     Canvas(
@@ -316,42 +329,44 @@ private fun SChartCanvas(
             }
         } else c.dots.map { it.pos }
         val dotScreens = dotPos.map { Offset(left + it.x * pw, top + it.y * ph) }
-        val dotAlpha = prog
-        val dotScale = if (morph) sLerpF(1.1f, 1f, prog) else sLerpF(0.4f, 1f, prog)
         val sel = curSelected.value?.takeIf { it in c.dots.indices }
         val render: DrawScope.() -> Unit = {
-            if (c.lineCount >= 1) {
-                val lineScreens = c.dots.indices.filter { !c.dots[it].isNull }.map { dotScreens[it] }
-                if (c.lineCount == 1) {
-                    drawCircle(color.copy(alpha = dotAlpha), radius = 5.dp.toPx() * dotScale, center = lineScreens[0])
-                } else {
-                    val linePath = Path().apply {
-                        moveTo(screen[0].x, screen[0].y)
-                        for (i in 1 until screen.size) lineTo(screen[i].x, screen[i].y)
-                    }
-                    val areaPath = Path().apply {
-                        addPath(linePath)
-                        lineTo(screen.last().x, top + ph)
-                        lineTo(screen.first().x, top + ph)
-                        close()
-                    }
-                    drawPath(areaPath, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), startY = top, endY = top + ph))
-                    drawPath(linePath, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    lineScreens.forEach {
-                        drawCircle(Color.White, radius = 5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
-                        drawCircle(color, radius = 3.5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
-                    }
+            if (c.lineCount >= 2) {
+                val linePath = Path().apply {
+                    moveTo(screen[0].x, screen[0].y)
+                    for (i in 1 until screen.size) lineTo(screen[i].x, screen[i].y)
                 }
+                val areaPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(screen.last().x, top + ph)
+                    lineTo(screen.first().x, top + ph)
+                    close()
+                }
+                drawPath(areaPath, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), startY = top, endY = top + ph))
+                drawPath(linePath, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
+        }
+        // Draw every dot on the topmost layer, above lines, axes and labels.
+        val drawDots: DrawScope.() -> Unit = {
+            val px = 3.dp.toPx() / 3f
             c.dots.forEachIndexed { i, d ->
-                if (d.isNull) {
-                    drawCircle(Color.White, radius = 5.dp.toPx() * dotScale, center = dotScreens[i], alpha = dotAlpha)
-                    drawCircle(nullColor, radius = 3.dp.toPx() * dotScale, center = dotScreens[i], alpha = dotAlpha)
+                val n = c.dots.size
+                val delay = if (n > 1) i / (n - 1).toFloat() * 0.35f else 0f
+                val rp = ((prog - delay) / 0.65f).coerceIn(0f, 1f)
+                val bounce = if (morph) 1f + 0.25f * sin(prog * (Math.PI.toFloat())) * prog * prog
+                else rp * rp * (3f - 2f * rp) * (1f + 0.38f * sin(rp * (Math.PI.toFloat())))
+                val alpha = if (morph) 1f else rp
+                if (alpha > 0.001f && bounce > 0.001f) {
+                    val base = if (d.isNull) nullColor else color
+                    drawCircle(Color.White, radius = 5.dp.toPx() * bounce, center = dotScreens[i], alpha = alpha)
+                    drawCircle(base, radius = (if (d.isNull) 3f else 3.5f) * bounce * px, center = dotScreens[i], alpha = alpha)
                 }
             }
             if (sel != null && selScale > 0.01f) {
                 val center = dotScreens[sel]
                 val selColor = if (c.dots[sel].isNull) nullColor else color
+                val pr = pulseValue
+                drawCircle(selColor.copy(alpha = 0.22f * (1f - pr)), radius = (13f + 10f * pr).dp.toPx() * selScale, center = center)
                 drawCircle(selColor.copy(alpha = 0.20f), radius = 13.dp.toPx() * selScale, center = center)
                 drawCircle(Color.White, radius = 6.5.dp.toPx() * selScale, center = center)
                 drawCircle(selColor, radius = 4.5.dp.toPx() * selScale, center = center)
@@ -374,6 +389,11 @@ private fun SChartCanvas(
                     nc.drawText(c.midLabel, left + pw / 2f, size.height - 6.dp.toPx(), pMid)
                 }
             }
+        }
+        if (!morph) {
+            clipRect(left = left - 8.dp.toPx(), top = 0f, right = left + pw * prog + 8.dp.toPx(), bottom = size.height) { drawDots() }
+        } else {
+            drawDots()
         }
     }
 }
