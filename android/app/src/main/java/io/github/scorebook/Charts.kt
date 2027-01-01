@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,6 +12,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +51,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -58,17 +70,26 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** One plotted point. [value] == null means "no rank" (gray dot, not connected). */
 data class ChartPoint(val date: String, val name: String, val value: Double?)
@@ -87,9 +108,7 @@ private data class SChartTarget(
     val n: Int,
     val lineCount: Int,
     val hasValues: Boolean,
-    val firstLabel: String,
-    val midLabel: String,
-    val lastLabel: String,
+    val labels: List<String>,
     val medianVal: Double?,
     val meanVal: Double?,
     val targetVal: Double?
@@ -143,9 +162,7 @@ private fun sBuildChartTarget(points: List<ChartPoint>, invert: Boolean, targetS
     }
     val linePts = dots.filter { !it.isNull }.map { it.pos }
     val samples = sSampleCurve(linePts, 56)
-    val first = points.firstOrNull()?.date?.takeLast(5) ?: ""
-    val last = points.lastOrNull()?.date?.takeLast(5) ?: ""
-    val mid = if (n > 2) points[n / 2].date.takeLast(5) else ""
+    val labels = points.map { it.date.takeLast(6) }
     return SChartTarget(
         samples = samples,
         dots = dots,
@@ -154,9 +171,7 @@ private fun sBuildChartTarget(points: List<ChartPoint>, invert: Boolean, targetS
         n = n,
         lineCount = linePts.size,
         hasValues = hasValues,
-        firstLabel = first,
-        midLabel = mid,
-        lastLabel = last,
+        labels = labels,
         medianVal = medianVal,
         meanVal = meanVal,
         targetVal = targetScore
@@ -195,7 +210,10 @@ private fun SChartCanvas(
     invert: Boolean,
     selected: Int?,
     onSelect: (Int?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    animated: Boolean = true,
+    labelAlpha: Float = 1f,
+    perPointLabels: Boolean = false
 ) {
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
@@ -205,32 +223,63 @@ private fun SChartCanvas(
     var cur by remember { mutableStateOf<SChartTarget?>(null) }
     var prev by remember { mutableStateOf<SChartTarget?>(null) }
     val t = remember { Animatable(1f) }
-    LaunchedEffect(target) {
+    LaunchedEffect(target, animated) {
+        if (!animated) {
+            cur = target
+            prev = null
+            t.snapTo(1f)
+            return@LaunchedEffect
+        }
         val c = cur
         if (c == null) {
             cur = target
             prev = null
             t.snapTo(0f)
-            t.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+            t.animateTo(1f, tween(860, easing = FastOutSlowInEasing))
         } else if (c != target) {
             prev = c
             cur = target
             t.snapTo(0f)
-            t.animateTo(1f, tween(660, easing = FastOutSlowInEasing))
+            t.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
         }
     }
-    val selScale by animateFloatAsState(
-        targetValue = if (selected != null) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-        label = "chartSelScale"
-    )
+    val selAmt = remember { Animatable(0f) }
+    val ring = remember { Animatable(0f) }
+    val focusX = remember { Animatable(0.5f) }
+    val focusY = remember { Animatable(0.5f) }
+    var lastSel by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(selected) { if (selected != null) lastSel = selected }
+    LaunchedEffect(selected) {
+        if (selected != null) selAmt.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow))
+        else selAmt.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+    }
+    LaunchedEffect(selected) {
+        if (selected != null) {
+            ring.snapTo(0f)
+            ring.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        }
+    }
+    LaunchedEffect(selected, target) {
+        val idx = selected
+        if (idx != null && idx in target.dots.indices) {
+            val tx = target.dots[idx].pos.x
+            if (selAmt.value < 0.05f) focusX.snapTo(tx) else focusX.animateTo(tx, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow))
+        }
+    }
+    LaunchedEffect(selected, target) {
+        val idx = selected
+        if (idx != null && idx in target.dots.indices) {
+            val ty = target.dots[idx].pos.y
+            if (selAmt.value < 0.05f) focusY.snapTo(ty) else focusY.animateTo(ty, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow))
+        }
+    }
     val curSelected = rememberUpdatedState(selected)
     val curOnSelect = rememberUpdatedState(onSelect)
     Canvas(
         modifier = modifier.pointerInput(target) {
             detectTapGestures { tap ->
                 val left = 44.dp.toPx()
-                val right = 12.dp.toPx()
+                val right = 32.dp.toPx()
                 val pw = size.width - left - right
                 if (pw <= 0f) return@detectTapGestures
                 val n = target.n
@@ -244,15 +293,15 @@ private fun SChartCanvas(
         }
     ) {
         val left = 44.dp.toPx()
-        val right = 12.dp.toPx()
-        val top = 16.dp.toPx()
+        val right = 32.dp.toPx()
+        val top = 30.dp.toPx()
         val bottom = 28.dp.toPx()
         val pw = size.width - left - right
         val ph = size.height - top - bottom
         if (pw <= 0f || ph <= 0f) return@Canvas
-        val c = cur ?: return@Canvas
-        val p = prev
-        val prog = t.value
+        val c = if (!animated) target else (cur ?: return@Canvas)
+        val p = if (animated) prev else null
+        val prog = if (animated) t.value else 1f
         val morph = p != null
         val topVal = if (p != null) sLerpF(p.topVal, c.topVal, prog) else c.topVal
         val bottomVal = if (p != null) sLerpF(p.bottomVal, c.bottomVal, prog) else c.bottomVal
@@ -318,43 +367,54 @@ private fun SChartCanvas(
         val dotScreens = dotPos.map { Offset(left + it.x * pw, top + it.y * ph) }
         val dotAlpha = prog
         val dotScale = if (morph) sLerpF(1.1f, 1f, prog) else sLerpF(0.4f, 1f, prog)
-        val sel = curSelected.value?.takeIf { it in c.dots.indices }
+        val activeSel = selected?.takeIf { it in c.dots.indices }
+        val sel = activeSel ?: lastSel?.takeIf { it in c.dots.indices }
         val render: DrawScope.() -> Unit = {
-            if (c.lineCount >= 1) {
-                val lineScreens = c.dots.indices.filter { !c.dots[it].isNull }.map { dotScreens[it] }
-                if (c.lineCount == 1) {
-                    drawCircle(color.copy(alpha = dotAlpha), radius = 5.dp.toPx() * dotScale, center = lineScreens[0])
-                } else {
-                    val linePath = Path().apply {
-                        moveTo(screen[0].x, screen[0].y)
-                        for (i in 1 until screen.size) lineTo(screen[i].x, screen[i].y)
-                    }
-                    val areaPath = Path().apply {
-                        addPath(linePath)
-                        lineTo(screen.last().x, top + ph)
-                        lineTo(screen.first().x, top + ph)
-                        close()
-                    }
-                    drawPath(areaPath, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), startY = top, endY = top + ph))
-                    drawPath(linePath, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    lineScreens.forEach {
-                        drawCircle(Color.White, radius = 5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
-                        drawCircle(color, radius = 3.5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
-                    }
+            if (c.lineCount >= 2) {
+                val linePath = Path().apply {
+                    moveTo(screen[0].x, screen[0].y)
+                    for (i in 1 until screen.size) lineTo(screen[i].x, screen[i].y)
+                }
+                val areaPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(screen.last().x, top + ph)
+                    lineTo(screen.first().x, top + ph)
+                    close()
+                }
+                drawPath(areaPath, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), startY = top, endY = top + ph))
+                drawPath(linePath, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        // Draw every dot on the topmost layer, above lines, axes and labels.
+        val drawDots: DrawScope.() -> Unit = {
+            val px = 3.dp.toPx() / 3f
+            val amt = selAmt.value.coerceIn(0f, 1f)
+            if (sel != null && amt > 0.001f) {
+                val hx = left + focusX.value * pw
+                val hy = top + focusY.value * ph
+                val selColor = if (c.dots[sel].isNull) nullColor else color
+                drawLine(
+                    selColor.copy(alpha = 0.30f * amt),
+                    Offset(hx, hy + 6.dp.toPx()), Offset(hx, top + ph),
+                    strokeWidth = 1.2.dp.toPx(), cap = StrokeCap.Round
+                )
+                drawCircle(selColor.copy(alpha = 0.14f * amt), radius = 15.dp.toPx() * amt, center = Offset(hx, hy))
+                drawCircle(selColor.copy(alpha = 0.10f * amt), radius = 9.5.dp.toPx() * amt, center = Offset(hx, hy))
+                val rv = ring.value
+                if (activeSel != null && rv < 0.999f) {
+                    drawCircle(
+                        selColor.copy(alpha = 0.38f * (1f - rv) * amt),
+                        radius = (9f + 12f * rv).dp.toPx(),
+                        center = Offset(hx, hy),
+                        style = Stroke(width = 1.6.dp.toPx())
+                    )
                 }
             }
             c.dots.forEachIndexed { i, d ->
-                if (d.isNull) {
-                    drawCircle(Color.White, radius = 5.dp.toPx() * dotScale, center = dotScreens[i], alpha = dotAlpha)
-                    drawCircle(nullColor, radius = 3.dp.toPx() * dotScale, center = dotScreens[i], alpha = dotAlpha)
-                }
-            }
-            if (sel != null && selScale > 0.01f) {
-                val center = dotScreens[sel]
-                val selColor = if (c.dots[sel].isNull) nullColor else color
-                drawCircle(selColor.copy(alpha = 0.20f), radius = 13.dp.toPx() * selScale, center = center)
-                drawCircle(Color.White, radius = 6.5.dp.toPx() * selScale, center = center)
-                drawCircle(selColor, radius = 4.5.dp.toPx() * selScale, center = center)
+                val base = if (d.isNull) nullColor else color
+                val grow = if (sel == i && amt > 0.001f) 1f + 0.45f * amt else 1f
+                drawCircle(Color.White, radius = 5.dp.toPx() * dotScale * grow, center = dotScreens[i], alpha = dotAlpha)
+                drawCircle(base, radius = (if (d.isNull) 3f else 3.5f) * px * dotScale * grow, center = dotScreens[i], alpha = dotAlpha)
             }
         }
         if (!morph) {
@@ -362,18 +422,25 @@ private fun SChartCanvas(
         } else {
             render()
         }
-        if (c.n >= 1) {
+        if (perPointLabels && labelAlpha > 0.01f && c.n >= 1) {
             drawIntoCanvas { canvas ->
                 val nc = canvas.nativeCanvas
-                val pLeft = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.LEFT }
-                nc.drawText(c.firstLabel, left, size.height - 6.dp.toPx(), pLeft)
-                val pRight = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.RIGHT }
-                nc.drawText(c.lastLabel, left + pw, size.height - 6.dp.toPx(), pRight)
-                if (c.n > 2) {
-                    val pMid = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.CENTER }
-                    nc.drawText(c.midLabel, left + pw / 2f, size.height - 6.dp.toPx(), pMid)
+                val labelPaint = android.graphics.Paint(textPaint).apply {
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    alpha = (textPaint.alpha * labelAlpha).toInt().coerceIn(0, 255)
+                }
+                c.labels.forEachIndexed { i, label ->
+                    if (i in dotScreens.indices) {
+                        nc.drawText(label, dotScreens[i].x, size.height - 6.dp.toPx(), labelPaint)
+                    }
                 }
             }
+        }
+        if (!morph) {
+            val m = 36.dp.toPx()
+            clipRect(left = left - m, top = 0f, right = left + pw * prog + m, bottom = size.height) { drawDots() }
+        } else {
+            drawDots()
         }
     }
 }
@@ -435,6 +502,60 @@ private fun SChartSummary(repo: Repo, median: Double?, mean: Double?, unit: Stri
 }
 
 @Composable
+private fun SChartLegend(repo: Repo, median: Double?, mean: Double?, targetScore: Double?) {
+    val medianColor = SMedianColor
+    val meanColor = SMeanColor
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (median != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.width(18.dp).height(4.dp)) {
+                    drawLine(
+                        medianColor,
+                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(repo.t("中位数", "Median"), style = MaterialTheme.typography.labelSmall, color = medianColor, maxLines = 1)
+            }
+        }
+        if (mean != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.width(18.dp).height(4.dp)) {
+                    drawLine(
+                        meanColor,
+                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(repo.t("平均数", "Mean"), style = MaterialTheme.typography.labelSmall, color = meanColor, maxLines = 1)
+            }
+        }
+        if (targetScore != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.width(18.dp).height(4.dp)) {
+                    drawLine(
+                        STargetColor,
+                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(repo.t("目标 ", "Target ") + fmtNum(targetScore), style = MaterialTheme.typography.labelSmall, color = STargetColor, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 fun ChartCard(
     repo: Repo,
     title: String,
@@ -445,21 +566,40 @@ fun ChartCard(
     modifier: Modifier = Modifier,
     targetScore: Double? = null
 ) {
-    val medianColor = SMedianColor
-    val meanColor = SMeanColor
-    val target = remember(points, invert, targetScore) { sBuildChartTarget(points, invert, targetScore) }
     val nums = remember(points) { points.mapNotNull { it.value } }
     val median: Double? = remember(nums) {
         if (nums.isEmpty()) null else {
-            val s = nums.sorted()
-            val m = s.size / 2
-            if (s.size % 2 == 1) s[m] else (s[m - 1] + s[m]) / 2.0
+            val sorted = nums.sorted()
+            val m = sorted.size / 2
+            if (sorted.size % 2 == 1) sorted[m] else (sorted[m - 1] + sorted[m]) / 2.0
         }
     }
     val mean: Double? = remember(nums) { if (nums.isEmpty()) null else nums.average() }
+    val fullTarget = remember(points, invert, targetScore) { sBuildChartTarget(points, invert, targetScore) }
     var selected by remember(points, invert) { mutableStateOf<Int?>(null) }
+    var dSelected by remember { mutableStateOf<Int?>(null) }
+    var chartRect by remember { mutableStateOf<Rect?>(null) }
+    var fullChartRect by remember { mutableStateOf<Rect?>(null) }
     var open by remember { mutableStateOf(false) }
+    var zoomStarted by remember { mutableStateOf(false) }
+    val zoom = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     LaunchedEffect(points.isEmpty()) { if (points.isEmpty()) open = false }
+    val closeExpanded: () -> Unit = {
+        if (open) {
+            if (zoom.value <= 0.01f) {
+                open = false
+                zoomStarted = false
+            } else {
+                scope.launch {
+                    zoom.animateTo(0f, tween(300, easing = FastOutSlowInEasing))
+                    open = false
+                    zoomStarted = false
+                }
+            }
+        }
+    }
 
     SBCard(modifier) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -471,76 +611,43 @@ fun ChartCard(
                 textAlign = TextAlign.Center
             )
         } else {
-            Spacer(Modifier.height(4.dp))
-            SChartCanvas(
-                target = target,
-                color = color,
-                invert = invert,
-                selected = selected,
-                onSelect = { selected = it },
-                modifier = Modifier.fillMaxWidth().height(240.dp)
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (median != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.width(18.dp).height(4.dp)) {
-                            drawLine(
-                                medianColor,
-                                Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
-                                strokeWidth = 2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Text(repo.t("中位数", "Median"), style = MaterialTheme.typography.labelSmall, color = medianColor, maxLines = 1)
-                    }
-                }
-                if (mean != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.width(18.dp).height(4.dp)) {
-                            drawLine(
-                                meanColor,
-                                Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
-                                strokeWidth = 2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Text(repo.t("平均数", "Mean"), style = MaterialTheme.typography.labelSmall, color = meanColor, maxLines = 1)
-                    }
-                }
-                if (targetScore != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.width(18.dp).height(4.dp)) {
-                            drawLine(
-                                STargetColor,
-                                Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
-                                strokeWidth = 2.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Text(repo.t("目标 ", "Target ") + fmtNum(targetScore), style = MaterialTheme.typography.labelSmall, color = STargetColor, maxLines = 1)
-                    }
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            SChartInfo(repo, selected?.let { points.getOrNull(it) }, unit)
-            Spacer(Modifier.height(2.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    SChartSummary(repo, median, mean, unit)
-                }
-                IconButton(onClick = { open = true }) {
-                    Icon(
-                        Icons.Rounded.ZoomOutMap,
-                        contentDescription = repo.t("放大查看", "Enlarge chart"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val usableDp = (maxWidth - 44.dp - 32.dp).value
+                val cap = (usableDp / 36f).toInt().coerceAtLeast(1) + 1
+                val visible = if (points.size > cap) points.takeLast(cap) else points
+                val target = remember(visible, invert, targetScore) { sBuildChartTarget(visible, invert, targetScore) }
+                Column {
+                    Spacer(Modifier.height(4.dp))
+                    SChartCanvas(
+                        target = target,
+                        color = color,
+                        invert = invert,
+                        selected = selected,
+                        onSelect = { selected = it },
+                        labelAlpha = 0f,
+                        perPointLabels = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .onGloballyPositioned { chartRect = it.boundsInWindow() }
                     )
+                    Spacer(Modifier.height(2.dp))
+                    SChartLegend(repo, median, mean, targetScore)
+                    Spacer(Modifier.height(2.dp))
+                    SChartInfo(repo, selected?.let { visible.getOrNull(it) }, unit)
+                    Spacer(Modifier.height(2.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            SChartSummary(repo, median, mean, unit)
+                        }
+                        IconButton(onClick = { dSelected = null; open = true }) {
+                            Icon(
+                                Icons.Rounded.ZoomOutMap,
+                                contentDescription = repo.t("放大查看", "Enlarge chart"),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -548,12 +655,60 @@ fun ChartCard(
 
     if (open && points.isNotEmpty()) {
         Dialog(
-            onDismissRequest = { open = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            onDismissRequest = { closeExpanded() },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnClickOutside = false
+            )
         ) {
-            var dSelected by remember { mutableStateOf<Int?>(null) }
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+            val view = LocalView.current
+            SideEffect {
+                (view.parent as? DialogWindowProvider)?.window?.let { w ->
+                    w.setDimAmount(0f)
+                    w.setWindowAnimations(0)
+                    w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                }
+            }
+            LaunchedEffect(Unit) {
+                zoom.snapTo(0f)
+                zoomStarted = true
+            }
+            LaunchedEffect(zoomStarted, fullChartRect) {
+                if (zoomStarted && fullChartRect != null && zoom.value < 0.01f) {
+                    zoom.animateTo(1f, tween(430, easing = FastOutSlowInEasing))
+                }
+            }
+            val p = zoom.value
+            val cardR = chartRect
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val cs = MaterialTheme.colorScheme
+                val fullWpx = with(density) { maxWidth.toPx() }
+                val fullHpx = with(density) { maxHeight.toPx() }
+                val panelL = cardR?.let { sLerpF(it.left, 0f, p) } ?: 0f
+                val panelT = cardR?.let { sLerpF(it.top, 0f, p) } ?: 0f
+                val panelW = cardR?.let { sLerpF(it.width, fullWpx, p) } ?: fullWpx
+                val panelH = cardR?.let { sLerpF(it.height, fullHpx, p) } ?: fullHpx
+                val panelColor = lerpColor(cs.surfaceContainerLow, cs.surface, p)
+                val panelRadius = with(density) { lerpDp(24.dp, 0.dp, p).toPx() }
+                Box(Modifier.fillMaxSize().drawBehind {
+                    drawRoundRect(
+                        color = panelColor,
+                        topLeft = Offset(panelL, panelT),
+                        size = Size(panelW, panelH),
+                        cornerRadius = CornerRadius(panelRadius, panelRadius)
+                    )
+                }) {}
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    if (p < 0.9995f) {
+                        clipRect(panelL, panelT, panelL + panelW, panelT + panelH) { this@drawWithContent.drawContent() }
+                    } else {
+                        drawContent()
+                    }
+                }) {
+                Column(
+                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)
+                ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             title,
@@ -561,7 +716,7 @@ fun ChartCard(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { open = false }) {
+                        IconButton(onClick = { closeExpanded() }) {
                             Icon(Icons.Rounded.Close, contentDescription = repo.t("关闭", "Close"))
                         }
                     }
@@ -573,70 +728,69 @@ fun ChartCard(
                         LaunchedEffect(hs.maxValue, points.size) {
                             if (hs.maxValue > 0) hs.scrollTo(hs.maxValue)
                         }
-                        val chartWidth = maxOf(maxWidth, (points.size * 76).dp)
-                        Box(Modifier.horizontalScroll(hs)) {
-                            SChartCanvas(
-                                target = target,
-                                color = color,
-                                invert = invert,
-                                selected = dSelected,
-                                onSelect = { dSelected = it },
-                                modifier = Modifier.width(chartWidth).height(300.dp)
-                            )
+                        val chartWidth = maxOf(maxWidth, ((points.size - 1).coerceAtLeast(0) * 96).dp + 76.dp)
+                        Box(
+                            Modifier.fillMaxWidth().height(300.dp)
+                                .graphicsLayer { alpha = if (zoom.value >= 0.999f) 1f else 0f }
+                                .onGloballyPositioned { fullChartRect = it.boundsInWindow() }
+                        ) {
+                            Box(Modifier.horizontalScroll(hs)) {
+                                SChartCanvas(
+                                    target = fullTarget,
+                                    color = color,
+                                    invert = invert,
+                                    selected = dSelected,
+                                    onSelect = { dSelected = it },
+                                    animated = false,
+                                    labelAlpha = 1f,
+                                    perPointLabels = true,
+                                    modifier = Modifier.width(chartWidth).height(300.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (median != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Canvas(Modifier.width(18.dp).height(4.dp)) {
-                                    drawLine(
-                                        medianColor,
-                                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
-                                        strokeWidth = 2.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
-                                Text(repo.t("中位数", "Median"), style = MaterialTheme.typography.labelSmall, color = medianColor, maxLines = 1)
-                            }
-                        }
-                        if (mean != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Canvas(Modifier.width(18.dp).height(4.dp)) {
-                                    drawLine(
-                                        meanColor,
-                                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
-                                        strokeWidth = 2.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
-                                Text(repo.t("平均数", "Mean"), style = MaterialTheme.typography.labelSmall, color = meanColor, maxLines = 1)
-                            }
-                        }
-                        if (targetScore != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Canvas(Modifier.width(18.dp).height(4.dp)) {
-                                    drawLine(
-                                        STargetColor,
-                                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
-                                        strokeWidth = 2.dp.toPx(),
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
-                                Text(repo.t("目标 ", "Target ") + fmtNum(targetScore), style = MaterialTheme.typography.labelSmall, color = STargetColor, maxLines = 1)
-                            }
-                        }
-                    }
+                    SChartLegend(repo, median, mean, targetScore)
                     Spacer(Modifier.height(8.dp))
                     SChartSummary(repo, median, mean, unit)
                     Spacer(Modifier.weight(1f))
+                }
+                }
+                val fullR = fullChartRect
+                if (p < 0.999f && cardR != null && fullR != null) {
+                    val insetsPx = with(density) { 76.dp.toPx() }
+                    val spacingPx = with(density) { (36f + 60f * p).dp.toPx() }
+                    val fullSpacingPx = with(density) { 96.dp.toPx() }
+                    val contentFull = maxOf(fullR.width, (points.size - 1).coerceAtLeast(0) * fullSpacingPx + insetsPx)
+                    val contentW = sLerpF(cardR.width, contentFull, p)
+                    val count = (((contentW - insetsPx) / spacingPx).toInt() + 1).coerceIn(1, points.size)
+                    val slice = if (count >= points.size) points else points.takeLast(count)
+                    val transTarget = remember(slice, invert, targetScore) { sBuildChartTarget(slice, invert, targetScore) }
+                    val winLeft = sLerpF(cardR.left, fullR.left, p)
+                    val winTop = sLerpF(cardR.top, fullR.top, p)
+                    val winW = sLerpF(cardR.width, fullR.width, p)
+                    val winH = sLerpF(cardR.height, fullR.height, p)
+                    val xAlpha = ((p - 0.3f) / 0.6f).coerceIn(0f, 1f)
+                    Box(
+                        Modifier
+                            .offset { IntOffset(winLeft.roundToInt(), winTop.roundToInt()) }
+                            .requiredSize(with(density) { winW.toDp() }, with(density) { winH.toDp() })
+                            .clipToBounds()
+                    ) {
+                        SChartCanvas(
+                            target = transTarget,
+                            color = color,
+                            invert = invert,
+                            selected = null,
+                            onSelect = {},
+                            animated = false,
+                            labelAlpha = xAlpha,
+                            perPointLabels = true,
+                            modifier = Modifier
+                                .offset { IntOffset((winW - contentW).roundToInt(), 0) }
+                                .requiredSize(with(density) { contentW.toDp() }, with(density) { winH.toDp() })
+                        )
+                    }
                 }
             }
         }

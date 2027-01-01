@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package io.github.scorebook
 
@@ -90,6 +90,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FormatListBulleted
@@ -134,6 +136,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -143,6 +146,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -325,7 +329,14 @@ fun ScorebookApp(repo: Repo) {
             repo.checkUpdate(silent = true)
         }
     }
-    BackHandler(enabled = repo.sub != null) { repo.sub = null }
+    BackHandler(enabled = repo.sub != null) {
+        if (repo.sub == "entry" && repo.entryFromDetail) {
+            repo.entryFromDetail = false
+            repo.sub = "detail"
+        } else {
+            repo.sub = null
+        }
+    }
 
     val showBar = repo.sub == null
     val route = repo.sub ?: repo.tab
@@ -334,18 +345,18 @@ fun ScorebookApp(repo: Repo) {
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
+                enter = slideInVertically(spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
                 exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140))
             ) { BottomBar(repo) }
         },
         floatingActionButton = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(tween(200)),
+                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f) + fadeIn(tween(200)),
                 exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
             ) {
                 FloatingActionButton(
-                    onClick = { repo.editingId = null; repo.sub = "entry" },
+                    onClick = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     shape = RoundedCornerShape(18.dp)
@@ -357,23 +368,41 @@ fun ScorebookApp(repo: Repo) {
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
-                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks")
-                    val enterSub = targetState in subRoutes && initialState !in subRoutes
-                    val exitSub = initialState in subRoutes && targetState !in subRoutes
+                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
+                    val fromSub = initialState in subRoutes
+                    val toSub = targetState in subRoutes
+                    val backSub = (initialState to targetState) in setOf(
+                        "about" to "settings",
+                        "credits" to "about",
+                        "entry" to "detail"
+                    )
+                    val incoming = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))
+                    val incomingFromLeft = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(240))
+                    val incomingFade = fadeIn(tween(220, easing = FastOutSlowInEasing))
+                    val outgoingLeft = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(180))
+                    val outgoingRight = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180))
                     when {
-                        enterSub -> (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))) togetherWith
-                            (fadeOut(tween(180)) + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.96f))
-                        exitSub -> (fadeIn(tween(260)) + scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
-                            (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180)))
+                        // Opening a sub-page from a tab: slide in from the right, old page drifts left and fades.
+                        toSub && !fromSub -> incoming togetherWith outgoingLeft
+                        // Leaving sub-pages straight back to a tab: sub-page slides out to the right, tab only fades in.
+                        fromSub && !toSub -> incomingFade togetherWith outgoingRight
+                        // Going back to the parent sub-page: current page slides out right, parent eases back from the left.
+                        fromSub && toSub && backSub -> incomingFromLeft togetherWith outgoingRight
+                        // Opening another sub-page from a sub-page.
+                        fromSub && toSub -> incoming togetherWith outgoingLeft
+                        // Tab-to-tab switch keeps the vertical fade/slide transition.
                         else -> (fadeIn(tween(320, easing = FastOutSlowInEasing)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 16 } + scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
                             (fadeOut(tween(150)) + slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 24 } + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.985f))
                     }
                 },
                 label = "page"
             ) { r ->
+                val isSubPage = r in setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
+                CompositionLocalProvider(LocalEntryAnim provides !isSubPage) {
                 when (r) {
-                    "home" -> HomeScreen(repo) { repo.editingId = null; repo.sub = "entry" }
-                    "records" -> RecordsScreen(repo) { id -> repo.editingId = id; repo.sub = "entry" }
+                    "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" }, onDetail = { id -> repo.detailId = id; repo.sub = "detail" })
+                    "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.sub = "detail" }
+                    "detail" -> DetailScreen(repo) { id -> repo.editingId = id; repo.entryFromDetail = true; repo.sub = "entry" }
                     "trend" -> TrendScreen(repo, trendMode, { trendMode = it }, trendSubjectIndex, { trendSubjectIndex = it }) { sid ->
                         rankSubjectId = sid
                         repo.sub = "ranks"
@@ -401,6 +430,7 @@ fun ScorebookApp(repo: Repo) {
                     "entry" -> EntryScreen(repo)
                     "ranks" -> RankScreen(repo, rankSubjectId)
                 }
+                }
             }
         }
     }
@@ -411,15 +441,22 @@ fun ScorebookApp(repo: Repo) {
 
 // ---------- shared components ----------
 
+// Sub-pages slide in from the right; they must not stack a second bottom-up entrance on top.
+val LocalEntryAnim = staticCompositionLocalOf { true }
+
 @Composable
 fun AppearIn(index: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (!LocalEntryAnim.current) {
+        Box(modifier) { content() }
+        return
+    }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (index > 0) delay((index.coerceAtMost(10) * 45).toLong())
         shown = true
     }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(360, easing = FastOutSlowInEasing), label = "appearA")
-    val dy by animateFloatAsState(if (shown) 0f else 28f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "appearY")
+    val dy by animateFloatAsState(if (shown) 0f else 28f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "appearY")
     Box(modifier.graphicsLayer { alpha = a; translationY = dy * density }) { content() }
 }
 
@@ -441,12 +478,12 @@ fun BottomBar(repo: Repo) {
         val targetX = itemW * selectedIdx + (itemW - 64.dp) / 2
         val indicatorX by animateDpAsState(
             targetValue = targetX,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
             label = "navIndicatorX"
         )
         val indicatorW by animateDpAsState(
             targetValue = 64.dp,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
             label = "navIndicatorW"
         )
         Box(
@@ -459,12 +496,12 @@ fun BottomBar(repo: Repo) {
                 val selected = repo.tab == id
                 val iconScale by animateFloatAsState(
                     targetValue = if (selected) 1.14f else 1f,
-                    animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMedium),
                     label = "navIconScale"
                 )
                 NavigationBarItem(
                     selected = selected,
-                    onClick = { repo.tab = id; repo.sub = null },
+                    onClick = { repo.tab = id; repo.sub = null; repo.entryFromDetail = false },
                     icon = { Icon(icon, contentDescription = label, modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) },
                     label = { Text(label, maxLines = 1, softWrap = false, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
                     alwaysShowLabel = true,
@@ -504,11 +541,12 @@ fun SubHead(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-fun SBCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+fun SBCard(modifier: Modifier = Modifier, animate: Boolean = true, content: @Composable () -> Unit) {
+    val entryAnim = animate && LocalEntryAnim.current
+    var shown by remember { mutableStateOf(!entryAnim) }
+    LaunchedEffect(entryAnim) { if (entryAnim) shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "cardA")
-    val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow), label = "cardY")
+    val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "cardY")
     Card(
         modifier = modifier.fillMaxWidth().graphicsLayer { alpha = a; translationY = dy * density },
         shape = RoundedCornerShape(24.dp),
@@ -601,7 +639,7 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick
     )
     val scale by animateFloatAsState(
         targetValue = if (selected) 1f else 0.96f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
         label = "chipScale"
     )
     Box(
@@ -620,7 +658,7 @@ fun PillSeg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         val itemW = maxWidth / options.size
         val pos by animateFloatAsState(
             targetValue = selected.toFloat(),
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
             label = "segPos"
         )
         Box(
@@ -636,7 +674,7 @@ fun PillSeg(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                 )
                 val scale by animateFloatAsState(
                     targetValue = if (sel) 1f else 0.94f,
-                    animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
                     label = "segScale"
                 )
                 Box(
@@ -728,12 +766,13 @@ fun ConflictDialog(repo: Repo) {
 // ---------- home ----------
 
 @Composable
-fun HomeScreen(repo: Repo, onNew: () -> Unit) {
+fun HomeScreen(repo: Repo, onNew: () -> Unit, onDetail: (String) -> Unit) {
     val state = repo.state
     val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt })
     val fullExams = exams.filter { !it.partial && it.scores.isNotEmpty() }
     val latest = fullExams.firstOrNull() ?: exams.firstOrNull()
     val latestPartial = latest?.partial == true
+    var stackOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
         PageHead(
             repo.t("成绩本", "Scorebook"), repo.t("记录每一次进步", "Track every step"),
@@ -751,69 +790,50 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                 }
             }
         } else {
-            val total = if (latestPartial) 0.0 else latest.scores.values.sum()
-            val prev = if (latestPartial) null else fullExams.drop(1).firstOrNull()
-            val delta = prev?.let { total - it.scores.values.sum() }
-            val animatedTotal by animateFloatAsState(
-                targetValue = total.toFloat(),
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
-                label = "homeTotal"
-            )
             Column(Modifier.padding(horizontal = 16.dp)) {
-                SBCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(latest.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Text(latest.date + " · " + typeLabel(repo, latest.type) + (if (latestPartial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                            Text(typeLabel(repo, latest.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    if (!latestPartial) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                            Spacer(Modifier.weight(1f))
-                            if (delta != null) {
-                                val up = delta >= 0
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                                    Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                if (!latestPartial && fullExams.size >= 2) {
+                    AnimatedContent(
+                        targetState = stackOpen,
+                        transitionSpec = {
+                            (fadeIn(tween(280, easing = FastOutSlowInEasing)) + slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                                fadeOut(tween(150))
+                        },
+                        label = "stack"
+                    ) { open ->
+                        if (!open) {
+                            Column {
+                                ExamHeroCard(repo, latest, fullExams.getOrNull(1), Modifier.clip(RoundedCornerShape(24.dp)).clickable { onDetail(latest.id) })
+                                StackPeek(repo, Modifier.padding(top = 4.dp).padding(horizontal = 14.dp)) { stackOpen = true }
+                                StackPeek(repo, Modifier.padding(top = 4.dp).padding(horizontal = 30.dp), high = true) { stackOpen = true }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 2.dp).clip(RoundedCornerShape(14.dp)).clickable { stackOpen = true }.padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(repo.t("共 ", "View all ") + fullExams.size + repo.t(" 次全科考试 · 点击展开", " full exams · tap to expand"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { stackOpen = false }.padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.ExpandLess, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(repo.t("共 ", "View all ") + fullExams.size + repo.t(" 次全科考试 · 点击收起", " full exams · tap to collapse"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                fullExams.forEachIndexed { i, e ->
+                                    AppearIn(i) {
+                                        ExamHeroCard(repo, e, fullExams.getOrNull(i + 1), Modifier.clip(RoundedCornerShape(24.dp)).clickable { onDetail(e.id) })
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    val target = state.settings.targetTotal
-                    if (!latestPartial && target != null && target > 0) {
-                        Spacer(Modifier.height(10.dp))
-                        val prog by animateFloatAsState(
-                            targetValue = (total / target).toFloat().coerceIn(0f, 1f),
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
-                            label = "targetProgress"
-                        )
-                        LinearProgressIndicator(
-                            progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (latest.scores.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.subjects.forEach { s ->
-                                latest.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
-                            }
-                        }
-                    }
-                    if (latest.note.isNotBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(latest.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                } else {
+                    ExamHeroCard(repo, latest, fullExams.getOrNull(1), Modifier.clip(RoundedCornerShape(24.dp)).clickable { onDetail(latest.id) })
                 }
                 Spacer(Modifier.height(12.dp))
                 SBCard {
@@ -822,7 +842,7 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                     exams.take(3).forEachIndexed { idx, e ->
                         AppearIn(idx + 1) {
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { repo.editingId = e.id; repo.sub = "entry" }.padding(vertical = 8.dp, horizontal = 4.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onDetail(e.id) }.padding(vertical = 8.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
@@ -839,10 +859,88 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
     }
 }
 
+@Composable
+fun StackPeek(repo: Repo, modifier: Modifier = Modifier, high: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = if (high) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+    ) {}
+}
+
+@Composable
+fun ExamHeroCard(repo: Repo, exam: Exam, prev: Exam?, modifier: Modifier = Modifier) {
+    val state = repo.state
+    val partial = exam.partial
+    val total = if (partial) 0.0 else exam.scores.values.sum()
+    val delta = if (!partial && prev != null) total - prev.scores.values.sum() else null
+    val animatedTotal by animateFloatAsState(
+        targetValue = total.toFloat(),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
+        label = "homeTotal"
+    )
+    SBCard(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(exam.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(exam.date + " · " + typeLabel(repo, exam.type) + (if (partial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Text(typeLabel(repo, exam.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (!partial) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                Spacer(Modifier.weight(1f))
+                if (delta != null) {
+                    val up = delta >= 0
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        } else {
+            Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val target = state.settings.targetTotal
+        if (!partial && target != null && target > 0) {
+            Spacer(Modifier.height(10.dp))
+            val prog by animateFloatAsState(
+                targetValue = (total / target).toFloat().coerceIn(0f, 1f),
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+                label = "targetProgress"
+            )
+            LinearProgressIndicator(
+                progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (exam.scores.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.subjects.forEach { s ->
+                    exam.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
+                }
+            }
+        }
+        if (exam.note.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(exam.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+
 // ---------- records ----------
 
 @Composable
-fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
+fun RecordsScreen(repo: Repo, onDetail: (String) -> Unit) {
     val state = repo.state
     var filter by remember { mutableStateOf("__all") }
     val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt }).filter { filter == "__all" || it.type == filter }
@@ -864,7 +962,7 @@ fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(exams, key = { _, it -> it.id }) { idx, e ->
-                    AppearIn(idx, Modifier.animateItem()) { ExamCard(repo, e) { onEdit(e.id) } }
+                    AppearIn(idx, Modifier.animateItem()) { ExamCard(repo, e) { onDetail(e.id) } }
                 }
             }
         }
@@ -901,6 +999,129 @@ fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
                 e.ranks["grade"]?.let { Text(repo.t("年排 ", "Grade #") + it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
+        if (e.note.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(e.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+fun previousOf(state: AppState, exam: Exam): Exam? {
+    val sorted = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt })
+    val idx = sorted.indexOfFirst { it.id == exam.id }
+    if (idx < 0) return null
+    return sorted.drop(idx + 1).firstOrNull { cand ->
+        if (exam.partial) cand.partial && cand.scores.keys.any { it in exam.scores.keys }
+        else !cand.partial && cand.scores.isNotEmpty()
+    }
+}
+
+@Composable
+fun DetailScreen(repo: Repo, onEdit: (String) -> Unit) {
+    val state = repo.state
+    val exam = repo.detailId?.let { id -> state.exams.firstOrNull { it.id == id } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SubHead(repo.t("考试详情", "Exam details")) { repo.sub = null }
+        if (exam == null) {
+            EmptyHint(repo.t("考试不存在", "Exam not found"), repo.t("它可能已被删除或同步覆盖", "It may have been deleted or overwritten by sync"))
+        } else {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val partial = exam.partial
+                val total = if (partial) 0.0 else exam.scores.values.sum()
+                val prev = previousOf(state, exam)
+                val delta = if (!partial && prev != null) total - prev.scores.values.sum() else null
+                val animatedTotal by animateFloatAsState(
+                    targetValue = total.toFloat(),
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
+                    label = "detailTotal"
+                )
+                SBCard(animate = false) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(exam.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(exam.date + " · " + typeLabel(repo, exam.type) + (if (partial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(typeLabel(repo, exam.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    if (!partial) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                            Spacer(Modifier.weight(1f))
+                            if (delta != null) {
+                                val up = delta >= 0
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val target = state.settings.targetTotal
+                    if (!partial && target != null && target > 0) {
+                        Spacer(Modifier.height(10.dp))
+                        val prog by animateFloatAsState(
+                            targetValue = (total / target).toFloat().coerceIn(0f, 1f),
+                            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+                            label = "detailProgress"
+                        )
+                        LinearProgressIndicator(
+                            progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (exam.scores.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.subjects.forEach { s ->
+                                exam.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
+                            }
+                        }
+                    }
+                    if (exam.note.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(repo.t("备注", "Note"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(2.dp))
+                        Text(exam.note, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                val hasRanks = (!partial && exam.ranks.isNotEmpty()) || exam.subjectRanks.isNotEmpty()
+                if (hasRanks) {
+                    SBCard(animate = false) {
+                        Text(repo.t("排名", "Ranks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (!partial && exam.ranks.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                exam.ranks["class"]?.let { Text(repo.t("总分班排 ", "Total class #") + it, style = MaterialTheme.typography.bodyMedium) }
+                                exam.ranks["grade"]?.let { Text(repo.t("总分年排 ", "Total grade #") + it, style = MaterialTheme.typography.bodyMedium) }
+                            }
+                        }
+                        state.subjects.forEach { s ->
+                            val r = exam.subjectRanks[s.id] ?: return@forEach
+                            if (r["class"] != null || r["grade"] != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(s.color)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(s.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    r["class"]?.let { Text(repo.t("班排 ", "Class #") + it + "   ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    r["grade"]?.let { Text(repo.t("年排 ", "Grade #") + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                }
+                            }
+                        }
+                    }
+                }
+                SBButton(repo.t("编辑", "Edit"), { onEdit(exam.id) }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Edit)
+            }
+        }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1331,7 +1552,8 @@ fun UpdateBlock(repo: Repo) {
     val u = repo.update
     val info = u?.info
     val buildCommit = BuildConfig.GIT_COMMIT.take(7).ifEmpty { repo.t("本地构建", "local build") }
-    Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow))) {
+    var notesExpanded by remember(info) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))) {
     Text(repo.t("当前版本 v", "Current version v") + APP_VERSION + " · " + repo.t("构建 ", "build ") + buildCommit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
     when {
@@ -1345,6 +1567,25 @@ fun UpdateBlock(repo: Repo) {
             val label = if (info.kind == "release") repo.t("发现新版本 v", "New version available: v") + info.version else repo.t("发现新提交 ", "New commit ") + info.shortCommit
             Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             if (info.title.isNotBlank()) Text(info.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (info.notes.isNotBlank()) {
+                val longNotes = info.notes.lines().size > 6 || info.notes.length > 260
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    info.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (notesExpanded) Int.MAX_VALUE else 6,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                if (longNotes) {
+                    TextButton(onClick = { notesExpanded = !notesExpanded }) {
+                        Text(if (notesExpanded) repo.t("收起", "Show less") else repo.t("展开全部", "Show all"))
+                    }
+                }
+            }
             TextButton(onClick = { openUrl(repo.ctx, info.url) }) { Text(repo.t("查看更新", "View update")) }
         }
         info != null -> Text(repo.t("已是最新版本", "You are on the latest version"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1385,7 +1626,7 @@ fun SettingsScreen(repo: Repo) {
                         val sel = repo.accent == a
                         val sc by animateFloatAsState(
                             targetValue = if (sel) 1.08f else 1f,
-                            animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                            animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
                             label = "accentScale"
                         )
                         Box(
@@ -1396,7 +1637,7 @@ fun SettingsScreen(repo: Repo) {
                         ) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = sel,
-                                enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f) + fadeIn(tween(160)),
+                                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.3f) + fadeIn(tween(160)),
                                 exit = scaleOut(tween(140)) + fadeOut(tween(100))
                             ) {
                                 Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -1790,7 +2031,7 @@ fun EntryScreen(repo: Repo) {
     val total = shownSubjects.mapNotNull { scoreText[it.id]?.trim()?.toDoubleOrNull() }.sum()
     val shownTotal by animateFloatAsState(
         targetValue = total.toFloat(),
-        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "entryTotal"
     )
 
@@ -1844,7 +2085,14 @@ fun EntryScreen(repo: Repo) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
-        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.sub = null }
+        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) {
+            if (repo.entryFromDetail) {
+                repo.entryFromDetail = false
+                repo.sub = "detail"
+            } else {
+                repo.sub = null
+            }
+        }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SBButton(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI"), { aiOpen = true }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.AutoAwesome)
             SBField(name, { name = it }, repo.t("考试名称", "Exam name"), Modifier.fillMaxWidth(), placeholder = repo.t("如：高三第一次月考", "e.g. Senior 3 first monthly exam"))
@@ -1977,9 +2225,11 @@ fun EntryScreen(repo: Repo) {
                                 createdAt = existing?.createdAt ?: now,
                                 updatedAt = now
                             )
+                            val cameFromDetail = existing != null && repo.entryFromDetail
                             repo.saveExam(exam)
                             repo.editingId = null
-                            repo.sub = null
+                            repo.entryFromDetail = false
+                            if (cameFromDetail) repo.sub = "detail" else repo.sub = null
                             repo.toast(repo.t("已保存", "Saved"))
                         }
                     }
@@ -2044,6 +2294,7 @@ fun EntryScreen(repo: Repo) {
                 repo.deleteExam(existing.id)
                 confirmDelete = false
                 repo.editingId = null
+                repo.entryFromDetail = false
                 repo.sub = null
                 repo.toast(repo.t("已删除", "Deleted"))
             }

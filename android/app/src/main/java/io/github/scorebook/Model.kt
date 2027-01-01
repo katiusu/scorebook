@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.7"
+const val APP_VERSION = "1.4.0-dev.18"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -440,7 +440,7 @@ data class SyncCfg(
 )
 
 data class RemoteFile(val exists: Boolean, val sha: String?, val state: AppState?)
-data class UpdateInfo(val available: Boolean, val kind: String, val version: String, val shortCommit: String, val url: String, val title: String)
+data class UpdateInfo(val available: Boolean, val kind: String, val version: String, val shortCommit: String, val url: String, val title: String, val notes: String = "")
 
 class SyncException(val code: String, override val message: String) : Exception(message)
 
@@ -560,6 +560,23 @@ private fun atomTitle(entry: String): String {
     return xmlUnescape(raw.trim())
 }
 
+private fun atomContent(entry: String): String =
+    Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL).find(entry)?.groupValues?.getOrNull(1) ?: ""
+
+private fun htmlToText(html: String): String {
+    val raw = xmlUnescape(html)
+    val s1 = raw
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</(p|div|li|h[1-6]|tr|pre|blockquote)>"), "\n")
+        .replace(Regex("(?i)<li[^>]*>"), "• ")
+        .replace(Regex("<[^>]+>"), "")
+    val s2 = xmlUnescape(s1).replace("\r", "")
+    return s2.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n").trim()
+}
+
+private fun atomEntries(xml: String): List<String> =
+    Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { it.groupValues[1] }.toList()
+
 // 优先读取 GitHub Atom 源（无需 token，不受匿名 API 每小时 60 次限流），失败时回退 GitHub API。
 fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
     var apiError: Exception? = null
@@ -579,7 +596,8 @@ fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
                 val v = tag.removePrefix("v").removePrefix("V")
                 if (v.isNotEmpty() && semverCompare(v, currentVersion) > 0) {
                     val title = atomTitle(entry).ifEmpty { tag }
-                    return UpdateInfo(true, "release", v, "", href, title)
+                    val notes = htmlToText(atomContent(entry))
+                    return UpdateInfo(true, "release", v, "", href, title, notes)
                 }
             }
         }
@@ -596,7 +614,8 @@ fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
                 val url = o.optString("html_url", "")
                 val title = o.optString("name", "").ifEmpty { tag }
                 if (v.isNotEmpty() && semverCompare(v, currentVersion) > 0) {
-                    return UpdateInfo(true, "release", v, "", url, title)
+                    val notes = htmlToText(o.optString("body", ""))
+                    return UpdateInfo(true, "release", v, "", url, title, notes)
                 }
             } else if (code != 404) {
                 throw SyncException("HTTP_" + code, "HTTP " + code)
@@ -610,7 +629,8 @@ fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
     try {
         val (c, t) = req("GET", commitsUrl, accept = "application/atom+xml")
         if (c == 200) {
-            val entry = firstAtomEntry(t)
+            val entries = atomEntries(t)
+            val entry = entries.firstOrNull()
             val sha = entry?.let { Regex("Grit::Commit/([0-9a-fA-F]{7,40})").find(it)?.groupValues?.getOrNull(1) } ?: ""
             if (sha.isNotEmpty()) {
                 val short = sha.take(7)
@@ -619,7 +639,24 @@ fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
                 val msg = entry?.let { atomTitle(it) } ?: ""
                 val cur = buildCommit.trim().take(7)
                 val available = cur.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
-                return UpdateInfo(available, "commit", "", short, url, msg)
+                val titles = entries.mapNotNull { e ->
+                    val eSha = Regex("Grit::Commit/([0-9a-fA-F]{7,40})").find(e)?.groupValues?.getOrNull(1) ?: ""
+                    val m = atomTitle(e)
+                    if (m.isEmpty()) null else (eSha to m)
+                }.take(20)
+                var notes = ""
+                if (available && titles.isNotEmpty()) {
+                    if (cur.isEmpty()) {
+                        notes = ""
+                    } else {
+                        val idx = titles.indexOfFirst { (eSha, _) ->
+                            eSha.isNotEmpty() && (eSha.startsWith(cur) || cur.startsWith(eSha.take(7)))
+                        }
+                        val newer = if (idx >= 0) titles.subList(0, idx) else titles
+                        if (newer.size > 1) notes = newer.drop(1).joinToString("\n") { "• " + it.second }
+                    }
+                }
+                return UpdateInfo(available, "commit", "", short, url, msg, notes)
             }
         }
     } catch (e: Exception) {
@@ -636,7 +673,10 @@ fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
         val msg = (commit?.optString("message", "") ?: "").lineSequence().firstOrNull() ?: ""
         val cur = buildCommit.trim().take(7)
         val available = cur.isNotEmpty() && short.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
-        return UpdateInfo(available, "commit", "", short, url, msg)
+        val full = commit?.optString("message", "") ?: ""
+        val extra = full.lineSequence().drop(1).map { it.trim() }.filter { it.isNotEmpty() && it.length < 200 }
+            .take(16).joinToString("\n") { "• " + it }
+        return UpdateInfo(available, "commit", "", short, url, msg, if (available) extra else "")
     } catch (e: Exception) {
         throw (apiError ?: e)
     }
@@ -663,6 +703,8 @@ class Repo(val ctx: Context) {
     var tab by mutableStateOf("home")
     var sub by mutableStateOf<String?>(null)
     var editingId by mutableStateOf<String?>(null)
+    var detailId by mutableStateOf<String?>(null)
+    var entryFromDetail by mutableStateOf(false)
     var updateCheckedOnce = false
 
     fun t(zh: String, en: String): String = if (lang == "en") en else zh
