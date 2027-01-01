@@ -577,7 +577,8 @@ fun ChartCard(
     invert: Boolean,
     unit: String,
     modifier: Modifier = Modifier,
-    targetScore: Double? = null
+    targetScore: Double? = null,
+    animated: Boolean = true
 ) {
     val nums = remember(points) { points.mapNotNull { it.value } }
     val median: Double? = remember(nums) {
@@ -639,6 +640,7 @@ fun ChartCard(
                         onSelect = { selected = it },
                         labelAlpha = 0f,
                         perPointLabels = false,
+                        animated = animated,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(240.dp)

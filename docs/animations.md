@@ -1,16 +1,14 @@
 # 动画架构与「页面二次上滑」根因存档
 
-> 落盘时间：2027-01-01（1.4.0-dev.15）。本文件记录动画系统的实际结构、dev.13/dev.14 两版「改了没观感变化」的根因，以及排查时用到的证据与命令，避免以后重复踩坑。
+> 落盘时间：2027-01-01（1.4.0-dev.15；1.4.0-dev.16 更新：子页动画全部删除）。本文件记录动画系统的实际结构、dev.13/dev.14 两版「改了没观感变化」的根因，以及排查时用到的证据与命令，避免以后重复踩坑。
 
 ## 1. 页面转场（唯一入口动画）
 
 - 根节点：`MainActivity.kt` 的 `AnimatedContent(targetState = route to repo.stack.size, label = "page")`（约 :389）。
 - `route = repo.sub ?: repo.tab`；`repo.sub = repo.stack.lastOrNull()`（`Model.kt:707` 附近的 Repo 状态）。
 - 子页路由集合：`settings, about, credits, sync, entry, ranks, detail`。
-- transitionSpec 分支（约 :398-420）：
-  - `depthDelta > 0 && toSub`（打开子页或更深子页）：新页 `slideInHorizontally(tween(360)){ it/3 } + fadeIn(240)`，旧页 `outgoingLeft = slideOutHorizontally(280){ -it/10 } + fadeOut(180)`。
-  - `depthDelta < 0 && fromSub && !toSub`（子页回标签页）：新标签页 `incomingFade = fadeIn(220)`，子页 `outgoingRight = slideOutHorizontally(300){ it/3 } + fadeOut(180)`。
-  - `depthDelta < 0 && fromSub && toSub`（子页返回上一级子页）：上一页 `incomingFromLeft = slideInHorizontally(320){ -it/10 } + fadeIn(240)`，当前页 `outgoingRight`。
+- transitionSpec 分支（dev.16 起，约 :391-401）：
+  - `fromSub || toSub`（任何涉及子页的切换：标签页→子页、子页→标签页、子页↔子页）：`EnterTransition.None togetherWith ExitTransition.None`，**瞬间切换，无任何动画**。原来的右滑入/右滑出/淡入分支（dev.14 实现）已全部删除。
   - else（标签页之间切换）：保留纵向淡入上滑 `fadeIn(320)+slideInVertically(380){ it/16 }+scaleIn(0.97)` togetherWith `fadeOut(150)+slideOutVertically(240){ -it/24 }+scaleOut(0.985)`。
 - 切页时旧页面内容会被 AnimatedContent 销毁、新页面内容重建。
 
@@ -20,11 +18,11 @@
 - `AppearIn(index, modifier, content)`（:485）：`if (!LocalEntryAnim.current) { Box(modifier){ content() }; return }`。开启时 alpha tween(360)、translationY 28→0 spring(0.6, MediumLow)，按 `index.coerceAtMost(10) * 45ms` 错峰延迟。
 - `SBCard(modifier, animate=true, content)`（:581）：`entryAnim = animate && LocalEntryAnim.current`；开启时 24→0、alpha tween(380)。
 - **dev.15 起**：AnimatedContent 的 content lambda 内 `CompositionLocalProvider(LocalEntryAnim provides false)`（:424），因此全应用所有 AppearIn / SBCard 不再上移淡入，页面转场是唯一的进入动画。
-- 底部栏（:367-371）与 FAB（:374-377）的 AnimatedVisibility：**enter 改为纯 `fadeIn`**（底栏 tween(220, FastOutSlowInEasing)、FAB tween(200, FastOutSlowInEasing)）；exit 保持原样（底栏 `slideOutVertically(220){ it } + fadeOut(140)`，FAB `scaleOut(180, targetScale=0.4f) + fadeOut(120)`）。
+- 底部栏与 FAB：dev.16 起直接 `if (showBar) BottomBar(repo)` / `if (showBar) FloatingActionButton(...)`，进出子页瞬间显示/隐藏，无 AnimatedVisibility 动画。AI 填写页浮层（原 `AnimatedVisibility(slideInHorizontally)`）改为 `if (repo.aiOpen) AiFillPage(...)` 瞬间打开/关闭。
 
 ## 3. 仍然保留的内容级动画（不是页面入场）
 
-- 图表载入：`Charts.kt` 的 `SChartCanvas`（约 :214）用 `tween(860)` 进度做横向擦除 `clipRect(right = left + pw*prog)`；`ChartCard` 未传 `animated` 时默认 true。属于「图」。
+- 图表载入：`Charts.kt` 的 `SChartCanvas`（约 :214）用 `tween(860)` 进度做横向擦除 `clipRect(right = left + pw*prog)`；`ChartCard` 新增 `animated: Boolean = true` 参数（dev.16），标签页图表保持 true，RankScreen（排名子页）两张图传 `animated = false` 保持静态。
 - 趋势页数据切换：`MainActivity.kt:1215` 的 AnimatedContent（`slideInVertically{ it/12 }+fadeIn`），用户切数据时触发。
 - 首页堆叠展开：`MainActivity.kt:832` 的 AnimatedContent（`slideInVertically{ it/14 }+fadeIn`），用户点击展开时触发。
 - 录入页单科/全科切换的 `AnimatedVisibility(expandVertically)`（约 :2223/:2264）、AI 填写页浮层横向 slide（:2338）、设置更新检查 `animateContentSize` 等。
@@ -50,3 +48,11 @@
 1. 动画问题先确认**动画实际挂在哪个 Composable**（标签页重建 vs 子页内部 vs 底栏），不要只改最显眼的转场分支。
 2. 改页面级动画时，检查该动画是否会被页面重建重播（AnimatedContent 销毁重建内容）。
 3. 每次修复都要把根因、精确行号、验证方式写入本文件与记忆库，避免过几轮上下文丢失。
+
+
+## 7. dev.16：子页动画全部删除
+
+- 用户 m02845：「我不要这个动画了，你这一次把子页动画都删除」。
+- 改动（MainActivity.kt）：任何涉及子页的转场 `EnterTransition.None togetherWith ExitTransition.None`；底栏/FAB 改 `if (showBar)` 无动画；AI 填写页浮层改 `if (repo.aiOpen)` 无动画；RankScreen 两张图表 `ChartCard(..., animated = false)`。tags 标签页之间的纵向切换保留。
+- 遗留未动：子页内交互触发的动画（录入页单科/全科切换的 expandVertically、设置更新检查的 animateContentSize、对话框/按钮/滑块等弹簧、图表 morph 与点选动画）、预测性返回手势跟手预览。
+- 版本：1.4.0-dev.16（versionCode 23）。

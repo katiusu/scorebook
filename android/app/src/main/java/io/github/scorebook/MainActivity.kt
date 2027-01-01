@@ -18,12 +18,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -364,18 +364,10 @@ fun ScorebookApp(repo: Repo) {
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
-            AnimatedVisibility(
-                visible = showBar,
-                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
-                exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140))
-            ) { BottomBar(repo) }
+            if (showBar) BottomBar(repo)
         },
         floatingActionButton = {
-            AnimatedVisibility(
-                visible = showBar,
-                enter = fadeIn(tween(200, easing = FastOutSlowInEasing)),
-                exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
-            ) {
+            if (showBar) {
                 FloatingActionButton(
                     onClick = { repo.editingId = null; repo.rootSub("entry") },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -400,19 +392,9 @@ fun ScorebookApp(repo: Repo) {
                     val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
                     val fromSub = initialState.first in subRoutes
                     val toSub = targetState.first in subRoutes
-                    val depthDelta = targetState.second - initialState.second
-                    val incoming = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))
-                    val incomingFromLeft = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(240))
-                    val incomingFade = fadeIn(tween(220, easing = FastOutSlowInEasing))
-                    val outgoingLeft = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(180))
-                    val outgoingRight = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180))
                     when {
-                        // Opening a sub-page (tab -> sub, or a deeper sub-page): slide in from the right, old page drifts left and fades.
-                        depthDelta > 0 && toSub -> incoming togetherWith outgoingLeft
-                        // Leaving sub-pages straight back to a tab: sub-page slides out to the right, tab only fades in.
-                        depthDelta < 0 && fromSub && !toSub -> incomingFade togetherWith outgoingRight
-                        // Going back inside sub-pages: current page slides out right, previous page eases back from the left.
-                        depthDelta < 0 && fromSub && toSub -> incomingFromLeft togetherWith outgoingRight
+                        // Sub-pages have no page transition animation at all.
+                        fromSub || toSub -> EnterTransition.None togetherWith ExitTransition.None
                         // Tab-to-tab switch keeps the vertical fade/slide transition.
                         else -> (fadeIn(tween(320, easing = FastOutSlowInEasing)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 16 } + scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
                             (fadeOut(tween(150)) + slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 24 } + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.985f))
@@ -1262,8 +1244,8 @@ fun RankScreen(repo: Repo, subjectId: String?) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
         SubHead(scopeName + repo.t(" · 排名", " · Ranks")) { repo.backSub() }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ChartCard(repo = repo, title = repo.t("班排", "Class rank"), points = classPoints, color = MaterialTheme.colorScheme.primary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth())
-            ChartCard(repo = repo, title = repo.t("年排", "Grade rank"), points = gradePoints, color = MaterialTheme.colorScheme.tertiary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth())
+            ChartCard(repo = repo, title = repo.t("班排", "Class rank"), points = classPoints, color = MaterialTheme.colorScheme.primary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth(), animated = false)
+            ChartCard(repo = repo, title = repo.t("年排", "Grade rank"), points = gradePoints, color = MaterialTheme.colorScheme.tertiary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth(), animated = false)
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -2333,11 +2315,7 @@ fun EntryScreen(repo: Repo) {
         }
         Spacer(Modifier.navigationBarsPadding())
     }
-    AnimatedVisibility(
-        visible = repo.aiOpen,
-        enter = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(240)),
-        exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(160))
-    ) {
+    if (repo.aiOpen) {
         AiFillPage(repo, subjects, { repo.aiOpen = false }) { draft ->
             applyDraft(draft)
             repo.aiOpen = false
