@@ -754,6 +754,7 @@ fun ChartCard(
                                     invert = invert,
                                     selected = dSelected,
                                     onSelect = { dSelected = it },
+                                    animated = false,
                                     labelAlpha = 1f,
                                     perPointLabels = true,
                                     modifier = Modifier.width(chartWidth).height(300.dp)

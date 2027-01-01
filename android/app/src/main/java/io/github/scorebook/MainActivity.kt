@@ -137,6 +137,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -146,6 +147,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -415,6 +417,8 @@ fun ScorebookApp(repo: Repo) {
                 },
                 label = "page"
             ) { r ->
+                val isSubPage = r in setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
+                CompositionLocalProvider(LocalEntryAnim provides !isSubPage) {
                 when (r) {
                     "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.rootSub("entry") }, onDetail = { id -> repo.detailId = id; repo.rootSub("detail") })
                     "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.rootSub("detail") }
@@ -445,6 +449,7 @@ fun ScorebookApp(repo: Repo) {
                     "entry" -> EntryScreen(repo)
                     "ranks" -> RankScreen(repo, rankSubjectId)
                 }
+                }
             }
         }
     }
@@ -470,8 +475,15 @@ fun ScorebookApp(repo: Repo) {
 
 // ---------- shared components ----------
 
+// Sub-pages slide in from the right; they must not stack a second bottom-up entrance on top.
+val LocalEntryAnim = staticCompositionLocalOf { true }
+
 @Composable
 fun AppearIn(index: Int = 0, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (!LocalEntryAnim.current) {
+        Box(modifier) { content() }
+        return
+    }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (index > 0) delay((index.coerceAtMost(10) * 45).toLong())
@@ -564,8 +576,9 @@ fun SubHead(title: String, onBack: () -> Unit) {
 
 @Composable
 fun SBCard(modifier: Modifier = Modifier, animate: Boolean = true, content: @Composable () -> Unit) {
-    var shown by remember { mutableStateOf(!animate) }
-    LaunchedEffect(animate) { if (animate) shown = true }
+    val entryAnim = animate && LocalEntryAnim.current
+    var shown by remember { mutableStateOf(!entryAnim) }
+    LaunchedEffect(entryAnim) { if (entryAnim) shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "cardA")
     val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "cardY")
     Card(
