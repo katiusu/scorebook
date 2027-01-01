@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.9"
+const val APP_VERSION = "1.4.0-dev.10"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -668,6 +668,7 @@ class Repo(val ctx: Context) {
     val sub: String? get() = stack.lastOrNull()
     var aiOpen by mutableStateOf(false)
     var editingId by mutableStateOf<String?>(null)
+    var detailId by mutableStateOf<String?>(null)
     var updateCheckedOnce = false
 
     fun openSub(route: String) { stack = stack + route }

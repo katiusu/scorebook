@@ -91,6 +91,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.FormatListBulleted
@@ -393,7 +395,7 @@ fun ScorebookApp(repo: Repo) {
                     translationX = 24.dp.toPx() * p
                 },
                 transitionSpec = {
-                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks")
+                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
                     val enterSub = targetState in subRoutes && initialState !in subRoutes
                     val exitSub = initialState in subRoutes && targetState !in subRoutes
                     when {
@@ -408,8 +410,9 @@ fun ScorebookApp(repo: Repo) {
                 label = "page"
             ) { r ->
                 when (r) {
-                    "home" -> HomeScreen(repo) { repo.editingId = null; repo.rootSub("entry") }
-                    "records" -> RecordsScreen(repo) { id -> repo.editingId = id; repo.rootSub("entry") }
+                    "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.rootSub("entry") }, onDetail = { id -> repo.detailId = id; repo.rootSub("detail") })
+                    "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.rootSub("detail") }
+                    "detail" -> DetailScreen(repo) { id -> repo.editingId = id; repo.openSub("entry") }
                     "trend" -> TrendScreen(repo, trendMode, { trendMode = it }, trendSubjectIndex, { trendSubjectIndex = it }) { sid ->
                         rankSubjectId = sid
                         repo.rootSub("ranks")
@@ -778,12 +781,13 @@ fun ConflictDialog(repo: Repo) {
 // ---------- home ----------
 
 @Composable
-fun HomeScreen(repo: Repo, onNew: () -> Unit) {
+fun HomeScreen(repo: Repo, onNew: () -> Unit, onDetail: (String) -> Unit) {
     val state = repo.state
     val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt })
     val fullExams = exams.filter { !it.partial && it.scores.isNotEmpty() }
     val latest = fullExams.firstOrNull() ?: exams.firstOrNull()
     val latestPartial = latest?.partial == true
+    var stackOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
         PageHead(
             repo.t("成绩本", "Scorebook"), repo.t("记录每一次进步", "Track every step"),
@@ -801,69 +805,50 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                 }
             }
         } else {
-            val total = if (latestPartial) 0.0 else latest.scores.values.sum()
-            val prev = if (latestPartial) null else fullExams.drop(1).firstOrNull()
-            val delta = prev?.let { total - it.scores.values.sum() }
-            val animatedTotal by animateFloatAsState(
-                targetValue = total.toFloat(),
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
-                label = "homeTotal"
-            )
             Column(Modifier.padding(horizontal = 16.dp)) {
-                SBCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(latest.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Text(latest.date + " · " + typeLabel(repo, latest.type) + (if (latestPartial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                            Text(typeLabel(repo, latest.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    if (!latestPartial) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-                            Spacer(Modifier.weight(1f))
-                            if (delta != null) {
-                                val up = delta >= 0
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                                    Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                if (!latestPartial && fullExams.size >= 2) {
+                    AnimatedContent(
+                        targetState = stackOpen,
+                        transitionSpec = {
+                            (fadeIn(tween(280, easing = FastOutSlowInEasing)) + slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith
+                                fadeOut(tween(150))
+                        },
+                        label = "stack"
+                    ) { open ->
+                        if (!open) {
+                            Column {
+                                ExamHeroCard(repo, latest, fullExams.getOrNull(1), Modifier.clip(RoundedCornerShape(24.dp)).clickable { onDetail(latest.id) })
+                                StackPeek(repo, Modifier.padding(top = 4.dp).padding(horizontal = 14.dp)) { stackOpen = true }
+                                StackPeek(repo, Modifier.padding(top = 4.dp).padding(horizontal = 30.dp), high = true) { stackOpen = true }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 2.dp).clip(RoundedCornerShape(14.dp)).clickable { stackOpen = true }.padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(repo.t("共 ", "View all ") + fullExams.size + repo.t(" 次全科考试 · 点击展开", " full exams · tap to expand"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { stackOpen = false }.padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.ExpandLess, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(repo.t("共 ", "View all ") + fullExams.size + repo.t(" 次全科考试 · 点击收起", " full exams · tap to collapse"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                fullExams.forEachIndexed { i, e ->
+                                    AppearIn(i) {
+                                        ExamHeroCard(repo, e, fullExams.getOrNull(i + 1), Modifier.clip(RoundedCornerShape(24.dp)).clickable { onDetail(e.id) })
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    val target = state.settings.targetTotal
-                    if (!latestPartial && target != null && target > 0) {
-                        Spacer(Modifier.height(10.dp))
-                        val prog by animateFloatAsState(
-                            targetValue = (total / target).toFloat().coerceIn(0f, 1f),
-                            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
-                            label = "targetProgress"
-                        )
-                        LinearProgressIndicator(
-                            progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (latest.scores.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.subjects.forEach { s ->
-                                latest.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
-                            }
-                        }
-                    }
-                    if (latest.note.isNotBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(latest.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                } else {
+                    ExamHeroCard(repo, latest, fullExams.getOrNull(1), Modifier.clip(RoundedCornerShape(24.dp)).clickable { onDetail(latest.id) })
                 }
                 Spacer(Modifier.height(12.dp))
                 SBCard {
@@ -872,7 +857,7 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
                     exams.take(3).forEachIndexed { idx, e ->
                         AppearIn(idx + 1) {
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { repo.editingId = e.id; repo.rootSub("entry") }.padding(vertical = 8.dp, horizontal = 4.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onDetail(e.id) }.padding(vertical = 8.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
@@ -889,10 +874,88 @@ fun HomeScreen(repo: Repo, onNew: () -> Unit) {
     }
 }
 
+@Composable
+fun StackPeek(repo: Repo, modifier: Modifier = Modifier, high: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(8.dp),
+        color = if (high) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+    ) {}
+}
+
+@Composable
+fun ExamHeroCard(repo: Repo, exam: Exam, prev: Exam?, modifier: Modifier = Modifier) {
+    val state = repo.state
+    val partial = exam.partial
+    val total = if (partial) 0.0 else exam.scores.values.sum()
+    val delta = if (!partial && prev != null) total - prev.scores.values.sum() else null
+    val animatedTotal by animateFloatAsState(
+        targetValue = total.toFloat(),
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
+        label = "homeTotal"
+    )
+    SBCard(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(exam.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(exam.date + " · " + typeLabel(repo, exam.type) + (if (partial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Text(typeLabel(repo, exam.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (!partial) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                Spacer(Modifier.weight(1f))
+                if (delta != null) {
+                    val up = delta >= 0
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        } else {
+            Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val target = state.settings.targetTotal
+        if (!partial && target != null && target > 0) {
+            Spacer(Modifier.height(10.dp))
+            val prog by animateFloatAsState(
+                targetValue = (total / target).toFloat().coerceIn(0f, 1f),
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+                label = "targetProgress"
+            )
+            LinearProgressIndicator(
+                progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (exam.scores.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.subjects.forEach { s ->
+                    exam.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
+                }
+            }
+        }
+        if (exam.note.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(exam.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+
 // ---------- records ----------
 
 @Composable
-fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
+fun RecordsScreen(repo: Repo, onDetail: (String) -> Unit) {
     val state = repo.state
     var filter by remember { mutableStateOf("__all") }
     val exams = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt }).filter { filter == "__all" || it.type == filter }
@@ -914,7 +977,7 @@ fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(exams, key = { _, it -> it.id }) { idx, e ->
-                    AppearIn(idx, Modifier.animateItem()) { ExamCard(repo, e) { onEdit(e.id) } }
+                    AppearIn(idx, Modifier.animateItem()) { ExamCard(repo, e) { onDetail(e.id) } }
                 }
             }
         }
@@ -951,6 +1014,129 @@ fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
                 e.ranks["grade"]?.let { Text(repo.t("年排 ", "Grade #") + it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
+        if (e.note.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(e.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+fun previousOf(state: AppState, exam: Exam): Exam? {
+    val sorted = state.exams.sortedWith(compareByDescending<Exam> { it.date }.thenByDescending { it.createdAt })
+    val idx = sorted.indexOfFirst { it.id == exam.id }
+    if (idx < 0) return null
+    return sorted.drop(idx + 1).firstOrNull { cand ->
+        if (exam.partial) cand.partial && cand.scores.keys.any { it in exam.scores.keys }
+        else !cand.partial && cand.scores.isNotEmpty()
+    }
+}
+
+@Composable
+fun DetailScreen(repo: Repo, onEdit: (String) -> Unit) {
+    val state = repo.state
+    val exam = repo.detailId?.let { id -> state.exams.firstOrNull { it.id == id } }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SubHead(repo.t("考试详情", "Exam details")) { repo.backSub() }
+        if (exam == null) {
+            EmptyHint(repo.t("考试不存在", "Exam not found"), repo.t("它可能已被删除或同步覆盖", "It may have been deleted or overwritten by sync"))
+        } else {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val partial = exam.partial
+                val total = if (partial) 0.0 else exam.scores.values.sum()
+                val prev = previousOf(state, exam)
+                val delta = if (!partial && prev != null) total - prev.scores.values.sum() else null
+                val animatedTotal by animateFloatAsState(
+                    targetValue = total.toFloat(),
+                    animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
+                    label = "detailTotal"
+                )
+                SBCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(exam.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(exam.date + " · " + typeLabel(repo, exam.type) + (if (partial) " · " + repo.t("单科", "Single") else ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(typeLabel(repo, exam.type), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    if (!partial) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(fmtNum(Math.round(animatedTotal * 10) / 10.0), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(repo.t(" 分", " pts"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                            Spacer(Modifier.weight(1f))
+                            if (delta != null) {
+                                val up = delta >= 0
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown, contentDescription = null, tint = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    Text((if (up) "+" else "") + fmtNum(delta), color = if (up) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    } else {
+                        Text(repo.t("单科记录不计入总分", "Single-subject records are not counted as totals"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val target = state.settings.targetTotal
+                    if (!partial && target != null && target > 0) {
+                        Spacer(Modifier.height(10.dp))
+                        val prog by animateFloatAsState(
+                            targetValue = (total / target).toFloat().coerceIn(0f, 1f),
+                            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+                            label = "detailProgress"
+                        )
+                        LinearProgressIndicator(
+                            progress = { prog }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(repo.t("目标 ", "Target ") + fmtNum(target) + repo.t(" 分 · 完成 ", " pts · ") + (prog * 100).toInt() + "%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (exam.scores.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.subjects.forEach { s ->
+                                exam.scores[s.id]?.let { v -> ScorePill(s.name, fmtNum(v) + "/" + fmtNum(s.full), s.color) }
+                            }
+                        }
+                    }
+                    if (exam.note.isNotBlank()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(repo.t("备注", "Note"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(2.dp))
+                        Text(exam.note, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                val hasRanks = (!partial && exam.ranks.isNotEmpty()) || exam.subjectRanks.isNotEmpty()
+                if (hasRanks) {
+                    SBCard {
+                        Text(repo.t("排名", "Ranks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (!partial && exam.ranks.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                exam.ranks["class"]?.let { Text(repo.t("总分班排 ", "Total class #") + it, style = MaterialTheme.typography.bodyMedium) }
+                                exam.ranks["grade"]?.let { Text(repo.t("总分年排 ", "Total grade #") + it, style = MaterialTheme.typography.bodyMedium) }
+                            }
+                        }
+                        state.subjects.forEach { s ->
+                            val r = exam.subjectRanks[s.id] ?: return@forEach
+                            if (r["class"] != null || r["grade"] != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(s.color)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(s.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    r["class"]?.let { Text(repo.t("班排 ", "Class #") + it + "   ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    r["grade"]?.let { Text(repo.t("年排 ", "Grade #") + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                }
+                            }
+                        }
+                    }
+                }
+                SBButton(repo.t("编辑", "Edit"), { onEdit(exam.id) }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Edit)
+            }
+        }
+        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1955,7 +2141,9 @@ fun EntryScreen(repo: Repo) {
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
-        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.closeSubs() }
+        SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) {
+            if (repo.stack.size >= 2) repo.backSub() else repo.closeSubs()
+        }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SBButton(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI"), { repo.aiOpen = true }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.AutoAwesome)
             SBField(name, { name = it }, repo.t("考试名称", "Exam name"), Modifier.fillMaxWidth(), placeholder = repo.t("如：高三第一次月考", "e.g. Senior 3 first monthly exam"))
@@ -2088,9 +2276,10 @@ fun EntryScreen(repo: Repo) {
                                 createdAt = existing?.createdAt ?: now,
                                 updatedAt = now
                             )
+                            val cameFromDetail = existing != null && repo.stack.size >= 2 && repo.stack[repo.stack.size - 2] == "detail"
                             repo.saveExam(exam)
                             repo.editingId = null
-                            repo.closeSubs()
+                            if (cameFromDetail) repo.backSub() else repo.closeSubs()
                             repo.toast(repo.t("已保存", "Saved"))
                         }
                     }
