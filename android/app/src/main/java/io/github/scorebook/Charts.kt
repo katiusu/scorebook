@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -73,6 +75,8 @@ data class ChartPoint(val date: String, val name: String, val value: Double?)
 
 private data class SChartDot(val pos: Offset, val isNull: Boolean)
 
+private val STargetColor = Color(0xFFE8873A)
+
 private data class SChartTarget(
     val samples: List<Offset>,
     val dots: List<SChartDot>,
@@ -83,7 +87,10 @@ private data class SChartTarget(
     val hasValues: Boolean,
     val firstLabel: String,
     val midLabel: String,
-    val lastLabel: String
+    val lastLabel: String,
+    val medianVal: Double?,
+    val meanVal: Double?,
+    val targetVal: Double?
 )
 
 private fun sSampleCurve(pts: List<Offset>, count: Int): List<Offset> {
@@ -106,12 +113,19 @@ private fun sSampleCurve(pts: List<Offset>, count: Int): List<Offset> {
     return out
 }
 
-private fun sBuildChartTarget(points: List<ChartPoint>, invert: Boolean): SChartTarget {
+private fun sBuildChartTarget(points: List<ChartPoint>, invert: Boolean, targetScore: Double?): SChartTarget {
     val n = points.size
     val values = points.mapNotNull { it.value }
     val hasValues = values.isNotEmpty()
-    val minV = values.minOrNull() ?: 0.0
-    val maxV = values.maxOrNull() ?: 1.0
+    val sorted = values.sorted()
+    val medianVal: Double? = if (sorted.isEmpty()) null else {
+        val m = sorted.size / 2
+        if (sorted.size % 2 == 1) sorted[m] else (sorted[m - 1] + sorted[m]) / 2.0
+    }
+    val meanVal: Double? = if (values.isEmpty()) null else values.average()
+    val rangeValues = if (targetScore != null) values + targetScore else values
+    val minV = rangeValues.minOrNull() ?: 0.0
+    val maxV = rangeValues.maxOrNull() ?: 1.0
     val range = (maxV - minV).let { if (it < 1e-6) 1.0 else it }
     val margin = range * 0.15
     // Screen y = 0 (top) maps to topVal, screen y = 1 (bottom) maps to bottomVal.
@@ -140,12 +154,37 @@ private fun sBuildChartTarget(points: List<ChartPoint>, invert: Boolean): SChart
         hasValues = hasValues,
         firstLabel = first,
         midLabel = mid,
-        lastLabel = last
+        lastLabel = last,
+        medianVal = medianVal,
+        meanVal = meanVal,
+        targetVal = targetScore
     )
 }
 
 private fun sLerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+private fun sLerpD(a: Double, b: Double, t: Float): Double = a + (b - a) * t
 private fun sLerpOffset(a: Offset, b: Offset, t: Float): Offset = Offset(sLerpF(a.x, b.x, t), sLerpF(a.y, b.y, t))
+
+private fun DrawScope.sDrawRefLine(
+    left: Float,
+    right: Float,
+    top: Float,
+    ph: Float,
+    topVal: Float,
+    bottomVal: Float,
+    value: Double,
+    color: Color,
+    alpha: Float,
+    stroke: Float,
+    dash: PathEffect
+) {
+    if (alpha <= 0.01f || ph <= 0f || right <= left) return
+    val denom = bottomVal - topVal
+    if (abs(denom) < 1e-6f) return
+    val frac = ((value.toFloat() - topVal) / denom).coerceIn(0f, 1f)
+    val y = top + ph * frac
+    drawLine(color.copy(alpha = alpha), Offset(left, y), Offset(right, y), strokeWidth = stroke, pathEffect = dash)
+}
 
 @Composable
 private fun SChartCanvas(
@@ -159,6 +198,8 @@ private fun SChartCanvas(
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val nullColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val medianColor = MaterialTheme.colorScheme.secondary
+    val meanColor = MaterialTheme.colorScheme.tertiary
     var cur by remember { mutableStateOf<SChartTarget?>(null) }
     var prev by remember { mutableStateOf<SChartTarget?>(null) }
     val t = remember { Animatable(1f) }
@@ -237,6 +278,29 @@ private fun SChartCanvas(
                     )
                 }
             }
+        }
+        // Reference dashed lines: median, mean, and (score charts only) target.
+        val lineReveal = if (morph) 1f else prog
+        val dash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()), 0f)
+        val refStroke = 1.6.dp.toPx()
+        c.medianVal?.let { cv ->
+            val mv = p?.medianVal?.let { pv -> sLerpD(pv, cv, prog) } ?: cv
+            sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, mv, medianColor, lineReveal, refStroke, dash)
+        }
+        c.meanVal?.let { cv ->
+            val mv = p?.meanVal?.let { pv -> sLerpD(pv, cv, prog) } ?: cv
+            sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, mv, meanColor, lineReveal, refStroke, dash)
+        }
+        if (p != null) {
+            val ct = c.targetVal
+            val pt = p.targetVal
+            when {
+                ct != null && pt != null -> sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, sLerpD(pt, ct, prog), STargetColor, 1f, refStroke, dash)
+                ct != null -> sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, ct, STargetColor, prog, refStroke, dash)
+                pt != null -> sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, pt, STargetColor, 1f - prog, refStroke, dash)
+            }
+        } else {
+            c.targetVal?.let { sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, it, STargetColor, prog, refStroke, dash) }
         }
         val samples = if (p != null && p.samples.size == c.samples.size) {
             List(c.samples.size) { i -> sLerpOffset(p.samples[i], c.samples[i], prog) }
@@ -376,9 +440,12 @@ fun ChartCard(
     color: Color,
     invert: Boolean,
     unit: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    targetScore: Double? = null
 ) {
-    val target = remember(points, invert) { sBuildChartTarget(points, invert) }
+    val medianColor = MaterialTheme.colorScheme.secondary
+    val meanColor = MaterialTheme.colorScheme.tertiary
+    val target = remember(points, invert, targetScore) { sBuildChartTarget(points, invert, targetScore) }
     val nums = remember(points) { points.mapNotNull { it.value } }
     val median: Double? = remember(nums) {
         if (nums.isEmpty()) null else {
@@ -411,6 +478,54 @@ fun ChartCard(
                 onSelect = { selected = it },
                 modifier = Modifier.fillMaxWidth().height(240.dp)
             )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (median != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.width(18.dp).height(4.dp)) {
+                            drawLine(
+                                medianColor,
+                                Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                                strokeWidth = 2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(repo.t("中位数", "Median"), style = MaterialTheme.typography.labelSmall, color = medianColor, maxLines = 1)
+                    }
+                }
+                if (mean != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.width(18.dp).height(4.dp)) {
+                            drawLine(
+                                meanColor,
+                                Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                                strokeWidth = 2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(repo.t("平均数", "Mean"), style = MaterialTheme.typography.labelSmall, color = meanColor, maxLines = 1)
+                    }
+                }
+                if (targetScore != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.width(18.dp).height(4.dp)) {
+                            drawLine(
+                                STargetColor,
+                                Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                                strokeWidth = 2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(repo.t("目标 ", "Target ") + fmtNum(targetScore), style = MaterialTheme.typography.labelSmall, color = STargetColor, maxLines = 1)
+                    }
+                }
+            }
             Spacer(Modifier.height(2.dp))
             SChartInfo(repo, selected?.let { points.getOrNull(it) }, unit)
             Spacer(Modifier.height(2.dp))
@@ -466,6 +581,55 @@ fun ChartCard(
                                 onSelect = { dSelected = it },
                                 modifier = Modifier.width(chartWidth).height(300.dp)
                             )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (median != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Canvas(Modifier.width(18.dp).height(4.dp)) {
+                                    drawLine(
+                                        medianColor,
+                                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                                        strokeWidth = 2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(repo.t("中位数", "Median"), style = MaterialTheme.typography.labelSmall, color = medianColor, maxLines = 1)
+                            }
+                        }
+                        if (mean != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Canvas(Modifier.width(18.dp).height(4.dp)) {
+                                    drawLine(
+                                        meanColor,
+                                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                                        strokeWidth = 2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(repo.t("平均数", "Mean"), style = MaterialTheme.typography.labelSmall, color = meanColor, maxLines = 1)
+                            }
+                        }
+                        if (targetScore != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Canvas(Modifier.width(18.dp).height(4.dp)) {
+                                    drawLine(
+                                        STargetColor,
+                                        Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f),
+                                        strokeWidth = 2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(repo.t("目标 ", "Target ") + fmtNum(targetScore), style = MaterialTheme.typography.labelSmall, color = STargetColor, maxLines = 1)
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))

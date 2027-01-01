@@ -923,6 +923,7 @@ fun TrendScreen(
     val lineColor = if (mode == 1 && subject != null) subjectColor(subject.color) else MaterialTheme.colorScheme.primary
     val title = if (mode == 1 && subject != null) subject.name else repo.t("总分", "Total")
     val unit = repo.t(" 分", " pts")
+    val targetScore: Double? = if (mode == 0) state.settings.targetTotal else subject?.let { state.settings.targets[it.id] }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
         PageHead(repo.t("趋势", "Trends"), repo.t("看见变化", "See the curve"))
         Column(Modifier.padding(horizontal = 16.dp)) {
@@ -941,7 +942,8 @@ fun TrendScreen(
                 color = lineColor,
                 invert = false,
                 unit = unit,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                targetScore = targetScore
             )
             if (points.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
