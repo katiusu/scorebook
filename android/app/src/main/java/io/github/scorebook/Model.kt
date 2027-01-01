@@ -72,7 +72,20 @@ fun defaultSubjects(): List<Subject> = listOf(
 )
 
 fun uid(prefix: String): String = prefix + "_" + UUID.randomUUID().toString().replace("-", "").take(10)
-fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+fun today(): String = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
+fun normalizeDate(raw: String): String {
+    val s = raw.trim()
+    if (Regex("^\\d{8}$").matches(s)) return s
+    val m = Regex("^(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})$").find(s)
+    if (m != null) {
+        val y = m.groupValues[1]
+        val mo = m.groupValues[2].padStart(2, '0')
+        val d = m.groupValues[3].padStart(2, '0')
+        return y + mo + d
+    }
+    val digits = s.filter { it.isDigit() }
+    return if (digits.length == 8) digits else s
+}
 fun fmtNum(v: Double): String = if (v == Math.floor(v)) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
 
 fun Subject.toJson(): JSONObject = JSONObject()
@@ -135,7 +148,7 @@ private fun parseExam(o: JSONObject?): Exam? {
     }
     return Exam(
         id = id,
-        date = o.optString("date", today()),
+        date = normalizeDate(o.optString("date", today())),
         name = o.optString("name", "考试"),
         type = o.optString("type", "模考"),
         mode = o.optString("mode", "full"),
