@@ -75,7 +75,9 @@ data class ChartPoint(val date: String, val name: String, val value: Double?)
 
 private data class SChartDot(val pos: Offset, val isNull: Boolean)
 
-private val STargetColor = Color(0xFFE8873A)
+private val SMedianColor = Color(0xFF00C8D7)
+private val SMeanColor = Color(0xFFFF2D95)
+private val STargetColor = Color(0xFFFF8A00)
 
 private data class SChartTarget(
     val samples: List<Offset>,
@@ -198,8 +200,8 @@ private fun SChartCanvas(
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val nullColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    val medianColor = MaterialTheme.colorScheme.secondary
-    val meanColor = MaterialTheme.colorScheme.tertiary
+    val medianColor = SMedianColor
+    val meanColor = SMeanColor
     var cur by remember { mutableStateOf<SChartTarget?>(null) }
     var prev by remember { mutableStateOf<SChartTarget?>(null) }
     val t = remember { Animatable(1f) }
@@ -281,8 +283,8 @@ private fun SChartCanvas(
         }
         // Reference dashed lines: median, mean, and (score charts only) target.
         val lineReveal = if (morph) 1f else prog
-        val dash = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 5.dp.toPx()), 0f)
-        val refStroke = 1.6.dp.toPx()
+        val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()), 0f)
+        val refStroke = 2.2.dp.toPx()
         c.medianVal?.let { cv ->
             val mv = p?.medianVal?.let { pv -> sLerpD(pv, cv, prog) } ?: cv
             sDrawRefLine(left, left + pw, top, ph, topVal, bottomVal, mv, medianColor, lineReveal, refStroke, dash)
@@ -443,8 +445,8 @@ fun ChartCard(
     modifier: Modifier = Modifier,
     targetScore: Double? = null
 ) {
-    val medianColor = MaterialTheme.colorScheme.secondary
-    val meanColor = MaterialTheme.colorScheme.tertiary
+    val medianColor = SMedianColor
+    val meanColor = SMeanColor
     val target = remember(points, invert, targetScore) { sBuildChartTarget(points, invert, targetScore) }
     val nums = remember(points) { points.mapNotNull { it.value } }
     val median: Double? = remember(nums) {
