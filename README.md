@@ -1,19 +1,37 @@
-# 成绩本（原生 Android）
+# 成绩本（Scorebook）
 
-Material 3 Expressive 风格的原生 Android 成绩记录应用，Kotlin + Jetpack Compose 实现（无 WebView/Web 技术）。
+Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin + Jetpack Compose 实现，不使用 WebView 或 Web 技术。
 
-- 包名 `io.github.scorebook`，版本 `1.3.0-dev.2`（versionCode 4），Apache-2.0。
-- 功能：首页 / 记录 / 趋势 / 统计 / 我的；录入考试；科目与目标管理；设置（外观、语言、自动检查更新、关于）；备份（SAF 文件导入导出、剪贴板、旧版备份文本迁移）；GitHub 私有仓库同步（按 exam id 合并 + tombstone，冲突二选一，PAT 仅存本机）；更新检查（最新 Release，无 Release 时比较 main 最新提交与构建提交）。
-- 动画始终开启：页面切换、列表、数字、图表路径与主题变化均用 Compose 弹簧/缓动动画。
-- 只支持 Android 8.0+（minSdk 26）。
+- 包名 `io.github.scorebook`，版本 `1.3.0-dev.3`（versionCode 6），Apache-2.0。
+- 只支持 Android 8.0+（minSdk 26），应用完全离线可用。
+- 自适应启动器图标带 Monet 单色主题层，状态栏与导航栏沉浸式适配。
+
+## 功能
+
+- **五个页面**：首页 / 记录 / 趋势 / 统计 / 我的，加号进入考试录入页。
+- **成绩管理**：全科或单科录入，日期使用 `yyyymmdd` 并带 Material 3 日期选择器；支持班排、年排与备注；可筛选考试类型。
+- **趋势图表**：总分、单科、班排、年排平滑折线图，切换数据时曲线从旧形状渐变到新形状（包含面积渐变、数据点与坐标轴）。
+- **目标与科目**：目标总分、各科目标；自定义科目、满分、颜色、是否计入总分与是否赋分（赋分/原始双线）。
+- **设置（二级页）**：外观（主题跟随系统/浅色/深色、五种强调色）、语言（简体中文 / English）、更新检查（自动检查更新开关即时生效）。
+- **关于（二级页）**：版本与构建提交、检查更新、GitHub 仓库、开源致谢（独立二级页，列出名称与地址）、许可证与隐私。
+- **备份**：SAF 导出/导入 JSON 文件、复制备份文本、粘贴导入文本、兼容旧版备份文本；清空数据会写入 tombstone 以便同步传播。
+- **GitHub 同步**：向任意私有仓库 + 分支 + 路径（默认 `data/scorebook.json`）整份同步；按考试 id 与 `updatedAt` 合并、tombstone 标记删除；冲突时弹窗选择云端或本地；Fine-grained PAT 只存本机；支持手动拉取/推送/一键同步与启动自动拉取。
+- **网络与更新检查**：只有配置同步或检查更新时才会联网；更新检查使用 GitHub API（最新 Release，若无 Release 则比较 main 最新提交与构建提交）。
+- **动画始终开启且平滑细腻**：页面方向感知切换、底部导航滑动指示器、列表交错入场与位移动画、数字滚动、折线 morph、颜色平滑过渡等，没有关闭动画的开关。
 
 ## 构建
 
-APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`），产物为 `scorebook-debug-apk`。本地不安装 Android SDK/Gradle 工具链。
+APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`），产物为 `scorebook-debug-apk`。本地不安装 Android SDK/Gradle 工具链；推送 main、PR 或手动触发 workflow 即可在 Actions 页面下载 APK。
 
 ## 数据与旧版
 
-数据保存在应用私有存储（`SharedPreferences`，键 `scorebook.state.v1`），同步配置单独保存。旧版 `com.scorebook.highschool` 的备份文本（JSON）可通过“粘贴导入文本/导入 JSON”迁移。
+数据保存在应用私有存储（`SharedPreferences`，键 `scorebook.state.v1`），同步配置单独保存。旧版 `com.scorebook.highschool` 的备份文本（JSON）可通过“粘贴导入文本 / 导入 JSON”迁移。
+
+## 开源致谢
+
+- Jetpack Compose · Material 3 — Apache-2.0 — https://developer.android.com/jetpack/compose
+- [m3e-canvas](https://github.com/lnkiai/m3e-canvas) — MIT — Material 3 Expressive 色板与动效参考
+- [ui-moments](https://github.com/guanmo-ai/ui-moments) — MIT — 交互动效参考
 
 ## 许可证
 

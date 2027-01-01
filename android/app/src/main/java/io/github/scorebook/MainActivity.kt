@@ -2,11 +2,15 @@
 
 package io.github.scorebook
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -23,18 +27,22 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,12 +57,15 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -72,6 +83,7 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -120,6 +132,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -133,8 +146,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -145,6 +160,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -154,6 +171,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -197,6 +215,23 @@ fun ScorebookTheme(repo: Repo, content: @Composable () -> Unit) {
         "dark" -> true
         else -> isSystemInDarkTheme()
     }
+    val view = LocalView.current
+    SideEffect {
+        var c: Context? = view.context
+        var act: Activity? = null
+        while (c != null) {
+            if (c is Activity) { act = c; break }
+            c = (c as? ContextWrapper)?.baseContext
+        }
+        if (act != null) {
+            val controller = WindowCompat.getInsetsController(act.window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+            act.window.statusBarColor = android.graphics.Color.TRANSPARENT
+            act.window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (android.os.Build.VERSION.SDK_INT >= 29) act.window.isNavigationBarContrastEnforced = false
+        }
+    }
     MaterialTheme(
         colorScheme = schemeFor(repo.accent, dark),
         shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(28.dp)),
@@ -207,6 +242,11 @@ fun ScorebookTheme(repo: Repo, content: @Composable () -> Unit) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        )
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent {
             val repo = remember { Repo(applicationContext) }
             ScorebookTheme(repo) { ScorebookApp(repo) }
@@ -265,13 +305,15 @@ fun ScorebookApp(repo: Repo) {
     }
 
     LaunchedEffect(Unit) {
-        if (repo.autoCheck && !repo.updateCheckedOnce) {
-            delay(1500)
-            repo.checkUpdate(silent = true)
-        }
         if (repo.sync.autoPull && repo.sync.repo.isNotBlank() && repo.sync.token.isNotBlank()) {
             delay(700)
             repo.doPull(silent = true)
+        }
+    }
+    LaunchedEffect(repo.autoCheck) {
+        if (repo.autoCheck && !repo.updateCheckedOnce) {
+            delay(1200)
+            repo.checkUpdate(silent = true)
         }
     }
     BackHandler(enabled = repo.sub != null) { repo.sub = null }
@@ -306,7 +348,7 @@ fun ScorebookApp(repo: Repo) {
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
-                    val subRoutes = setOf("settings", "about", "sync", "entry")
+                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry")
                     val enterSub = targetState in subRoutes && initialState !in subRoutes
                     val exitSub = initialState in subRoutes && targetState !in subRoutes
                     when {
@@ -342,6 +384,7 @@ fun ScorebookApp(repo: Repo) {
                     )
                     "settings" -> SettingsScreen(repo)
                     "about" -> AboutScreen(repo)
+                    "credits" -> CreditsScreen(repo)
                     "sync" -> SyncScreen(repo)
                     "entry" -> EntryScreen(repo)
                 }
@@ -376,28 +419,51 @@ fun BottomBar(repo: Repo) {
         Triple("stats", repo.t("统计", "Stats"), Icons.Rounded.BarChart),
         Triple("me", repo.t("我的", "Me"), Icons.Rounded.Person)
     )
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        tabs.forEach { (id, label, icon) ->
-            val selected = repo.tab == id
-            val iconScale by animateFloatAsState(
-                targetValue = if (selected) 1.14f else 1f,
-                animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
-                label = "navIconScale"
-            )
-            NavigationBarItem(
-                selected = selected,
-                onClick = { repo.tab = id; repo.sub = null },
-                icon = { Icon(icon, contentDescription = label, modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) },
-                label = { Text(label, maxLines = 1, softWrap = false, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-                alwaysShowLabel = true,
-                colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val count = tabs.size
+    val selectedIdx = tabs.indexOfFirst { it.first == repo.tab }.let { if (it < 0) 0 else it }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding()
+    ) {
+        val itemW = maxWidth / count
+        val targetX = itemW * selectedIdx + (itemW - 64.dp) / 2
+        val indicatorX by animateDpAsState(
+            targetValue = targetX,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            label = "navIndicatorX"
+        )
+        val indicatorW by animateDpAsState(
+            targetValue = 64.dp,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            label = "navIndicatorW"
+        )
+        Box(
+            Modifier.offset(x = indicatorX, y = 12.dp).size(indicatorW, 32.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+        )
+        NavigationBar(containerColor = Color.Transparent, windowInsets = WindowInsets(0, 0, 0, 0)) {
+            tabs.forEach { (id, label, icon) ->
+                val selected = repo.tab == id
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.14f else 1f,
+                    animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+                    label = "navIconScale"
                 )
-            )
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { repo.tab = id; repo.sub = null },
+                    icon = { Icon(icon, contentDescription = label, modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) },
+                    label = { Text(label, maxLines = 1, softWrap = false, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                    alwaysShowLabel = true,
+                    colors = NavigationBarItemDefaults.colors(
+                        indicatorColor = Color.Transparent,
+                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+            }
         }
     }
 }
@@ -779,7 +845,7 @@ fun RecordsScreen(repo: Repo, onEdit: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(exams, key = { _, it -> it.id }) { idx, e ->
-                    AppearIn(idx) { ExamCard(repo, e) { onEdit(e.id) } }
+                    AppearIn(idx, Modifier.animateItem()) { ExamCard(repo, e) { onEdit(e.id) } }
                 }
             }
         }
@@ -844,28 +910,23 @@ fun TrendScreen(repo: Repo) {
             }
             Spacer(Modifier.height(14.dp))
             SBCard {
-                AnimatedContent(
-                    targetState = Triple(points, lineColor, invert),
-                    transitionSpec = {
-                        (fadeIn(tween(300, easing = FastOutSlowInEasing)) + scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.98f)) togetherWith
-                            (fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 0.98f))
-                    },
-                    label = "trendChart"
-                ) { triple ->
-                    val pts = triple.first
-                    val col = triple.second
-                    val inv = triple.third
-                    Column {
-                        if (pts.isEmpty()) {
-                            Text(repo.t("暂无数据", "No data yet"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), textAlign = TextAlign.Center)
-                        } else {
-                            TrendChart(pts, col, inv, Modifier.fillMaxWidth().height(240.dp))
-                            Spacer(Modifier.height(8.dp))
+                val chartColor by animateColorAsState(lineColor, tween(360, easing = FastOutSlowInEasing), label = "chartColor")
+                Column(Modifier.animateContentSize()) {
+                    if (points.isEmpty()) {
+                        Text(repo.t("暂无数据", "No data yet"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), textAlign = TextAlign.Center)
+                    } else {
+                        TrendChart(points, chartColor, invert, Modifier.fillMaxWidth().height(240.dp))
+                        Spacer(Modifier.height(8.dp))
+                        AnimatedContent(
+                            targetState = points,
+                            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(120)) },
+                            label = "trendSummary"
+                        ) { pts ->
                             val values = pts.map { it.second }
-                            val best = if (inv) values.minOrNull() ?: 0.0 else values.maxOrNull() ?: 0.0
+                            val best = if (invert) values.minOrNull() ?: 0.0 else values.maxOrNull() ?: 0.0
                             Text(
-                                repo.t("最新 ", "Latest ") + fmtNum(values.last()) + (if (inv) repo.t(" 名", "") else repo.t(" 分", " pts")) +
-                                    " · " + repo.t("最高 ", "Best ") + fmtNum(best) + (if (inv) repo.t(" 名", "") else repo.t(" 分", " pts")),
+                                repo.t("最新 ", "Latest ") + fmtNum(values.last()) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")) +
+                                    " · " + repo.t("最高 ", "Best ") + fmtNum(best) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -877,10 +938,21 @@ fun TrendScreen(repo: Repo) {
                 SBCard {
                     Text(repo.t("各次成绩", "Data points"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    points.reversed().forEach { (d, v) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(d, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            Text(fmtNum(v) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    AnimatedContent(
+                        targetState = points,
+                        transitionSpec = {
+                            (fadeIn(tween(260, delayMillis = 60)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 12 }) togetherWith
+                                fadeOut(tween(120))
+                        },
+                        label = "trendPoints"
+                    ) { pts ->
+                        Column {
+                            pts.reversed().forEach { (d, v) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(d, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                    Text(fmtNum(v) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                 }
@@ -889,10 +961,38 @@ fun TrendScreen(repo: Repo) {
     }
 }
 
-@Composable
-fun TrendChart(points: List<Pair<String, Double>>, color: Color, invert: Boolean, modifier: Modifier = Modifier) {
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
+private data class ChartTarget(
+    val samples: List<Offset>,
+    val dots: List<Offset>,
+    val padLo: Float,
+    val padHi: Float,
+    val n: Int,
+    val firstLabel: String,
+    val midLabel: String,
+    val lastLabel: String
+)
+
+private fun sampleCurve(pts: List<Offset>, count: Int): List<Offset> {
+    if (pts.isEmpty()) return emptyList()
+    if (pts.size == 1) return List(count) { pts[0] }
+    val segs = pts.size - 1
+    val out = ArrayList<Offset>(count)
+    for (k in 0 until count) {
+        val u = k * segs / (count - 1).toFloat()
+        val i = u.toInt().coerceAtMost(segs - 1)
+        val t = (u - i).coerceIn(0f, 1f)
+        val p0 = pts[i]
+        val p1 = pts[i + 1]
+        val midX = (p0.x + p1.x) / 2f
+        val u1 = 1f - t
+        val x = u1 * u1 * u1 * p0.x + 3f * u1 * u1 * t * midX + 3f * u1 * t * t * midX + t * t * t * p1.x
+        val y = u1 * u1 * u1 * p0.y + 3f * u1 * u1 * t * p0.y + 3f * u1 * t * t * p1.y + t * t * t * p1.y
+        out.add(Offset(x, y))
+    }
+    return out
+}
+
+private fun buildChartTarget(points: List<Pair<String, Double>>, invert: Boolean): ChartTarget {
     val values = points.map { it.second }
     val minV = values.minOrNull() ?: 0.0
     val maxV = values.maxOrNull() ?: 1.0
@@ -901,10 +1001,44 @@ fun TrendChart(points: List<Pair<String, Double>>, color: Color, invert: Boolean
     val range = (hi - lo).let { if (it < 1e-6) 1.0 else it }
     val padLo = lo - range * 0.15
     val padHi = hi + range * 0.15
-    val progress = remember(points) { Animatable(0f) }
-    LaunchedEffect(points) {
-        progress.snapTo(0f)
-        progress.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow))
+    val denom = padHi - padLo
+    val n = points.size
+    val dots = points.mapIndexed { i, p ->
+        val x = if (n == 1) 0.5f else i / (n - 1).toFloat()
+        val y = ((padHi - p.second) / denom).toFloat()
+        Offset(x, y)
+    }
+    val samples = sampleCurve(dots, 56)
+    val first = points.first().first.takeLast(5)
+    val last = points.last().first.takeLast(5)
+    val mid = if (n > 2) points[n / 2].first.takeLast(5) else ""
+    return ChartTarget(samples, dots, padLo.toFloat(), padHi.toFloat(), n, first, mid, last)
+}
+
+private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+private fun lerpOffset(a: Offset, b: Offset, t: Float): Offset = Offset(lerpF(a.x, b.x, t), lerpF(a.y, b.y, t))
+
+@Composable
+fun TrendChart(points: List<Pair<String, Double>>, color: Color, invert: Boolean, modifier: Modifier = Modifier) {
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val target = remember(points, invert) { buildChartTarget(points, invert) }
+    var cur by remember { mutableStateOf<ChartTarget?>(null) }
+    var prev by remember { mutableStateOf<ChartTarget?>(null) }
+    val t = remember { Animatable(1f) }
+    LaunchedEffect(target) {
+        val c = cur
+        if (c == null) {
+            cur = target
+            prev = null
+            t.snapTo(0f)
+            t.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+        } else if (c != target) {
+            prev = c
+            cur = target
+            t.snapTo(0f)
+            t.animateTo(1f, tween(660, easing = FastOutSlowInEasing))
+        }
     }
     Canvas(modifier) {
         val left = 44.dp.toPx()
@@ -914,60 +1048,76 @@ fun TrendChart(points: List<Pair<String, Double>>, color: Color, invert: Boolean
         val pw = size.width - left - right
         val ph = size.height - top - bottom
         if (pw <= 0f || ph <= 0f) return@Canvas
+        val c = cur ?: return@Canvas
+        val p = prev
+        val prog = t.value
+        val morph = p != null
+        val padLo = if (p != null) lerpF(p.padLo, c.padLo, prog) else c.padLo
+        val padHi = if (p != null) lerpF(p.padHi, c.padHi, prog) else c.padHi
+        val textAlpha = ((if (morph) 1f else prog) * 255).toInt().coerceIn(0, 255)
         val textPaint = android.graphics.Paint().apply {
             this.color = labelColor.toArgb()
             textSize = 11.sp.toPx()
             isAntiAlias = true
+            alpha = textAlpha
         }
         for (i in 0..3) {
             val y = top + ph * i / 3f
             drawLine(gridColor, Offset(left, y), Offset(left + pw, y), strokeWidth = 1.dp.toPx())
         }
-        drawIntoCanvas { c ->
-            val nc = c.nativeCanvas
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            val axisPaint = android.graphics.Paint(textPaint).apply { alpha = ((if (morph) 1f else prog) * 255).toInt().coerceIn(0, 255) }
             for (i in 0..3) {
                 val y = top + ph * i / 3f
                 val v = padHi - (padHi - padLo) * i / 3f
-                nc.drawText(if (invert) Math.round(v).toString() else fmtNum(Math.round(v * 10) / 10.0), 4.dp.toPx(), y + 4.dp.toPx(), textPaint)
+                nc.drawText(if (invert) Math.round(v).toString() else fmtNum(Math.round(v * 10) / 10.0), 4.dp.toPx(), y + 4.dp.toPx(), axisPaint)
             }
         }
-        val n = points.size
-        val pts = points.mapIndexed { i, p ->
-            val x = if (n == 1) left + pw / 2f else left + pw * i / (n - 1).toFloat()
-            val y = top + ph * ((padHi - p.second) / (padHi - padLo)).toFloat()
-            Offset(x, y)
-        }
-        val reveal = progress.value * size.width
-        clipRect(left = left - 8.dp.toPx(), top = 0f, right = reveal, bottom = size.height) {
-            if (pts.size == 1) {
-                drawCircle(color, radius = 5.dp.toPx(), center = pts[0])
+        val samples = if (p != null && p.samples.size == c.samples.size) {
+            List(c.samples.size) { i -> lerpOffset(p.samples[i], c.samples[i], prog) }
+        } else c.samples
+        val screen = samples.map { Offset(left + it.x * pw, top + it.y * ph) }
+        val dots = c.dots.map { Offset(left + it.x * pw, top + it.y * ph) }
+        val dotAlpha = if (morph) (prog * 1f) else prog
+        val dotScale = if (morph) lerpF(1.1f, 1f, prog) else lerpF(0.4f, 1f, prog)
+        val render: DrawScope.() -> Unit = {
+            if (c.n == 1) {
+                drawCircle(color.copy(alpha = dotAlpha), radius = 5.dp.toPx(), center = screen[0])
             } else {
-                val path = Path().apply {
-                    moveTo(pts[0].x, pts[0].y)
-                    for (i in 0 until pts.size - 1) {
-                        val p0 = pts[i]
-                        val p1 = pts[i + 1]
-                        val midX = (p0.x + p1.x) / 2f
-                        cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
-                    }
+                val linePath = Path().apply {
+                    moveTo(screen[0].x, screen[0].y)
+                    for (i in 1 until screen.size) lineTo(screen[i].x, screen[i].y)
                 }
-                drawPath(path, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-                pts.forEach {
-                    drawCircle(Color.White, radius = 5.dp.toPx(), center = it)
-                    drawCircle(color, radius = 3.5.dp.toPx(), center = it)
+                val areaPath = Path().apply {
+                    addPath(linePath)
+                    lineTo(screen.last().x, top + ph)
+                    lineTo(screen.first().x, top + ph)
+                    close()
+                }
+                drawPath(areaPath, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), startY = top, endY = top + ph))
+                drawPath(linePath, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                dots.forEach {
+                    drawCircle(Color.White, radius = 5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
+                    drawCircle(color, radius = 3.5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
                 }
             }
         }
-        drawIntoCanvas { c ->
-            val nc = c.nativeCanvas
-            if (n >= 1) {
+        if (!morph) {
+            clipRect(left = left - 8.dp.toPx(), top = 0f, right = left + pw * prog + 8.dp.toPx(), bottom = size.height) { render() }
+        } else {
+            render()
+        }
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            if (c.n >= 1) {
                 val pLeft = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.LEFT }
-                nc.drawText(points.first().first.takeLast(5), left, size.height - 6.dp.toPx(), pLeft)
+                nc.drawText(c.firstLabel, left, size.height - 6.dp.toPx(), pLeft)
                 val pRight = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.RIGHT }
-                nc.drawText(points.last().first.takeLast(5), left + pw, size.height - 6.dp.toPx(), pRight)
-                if (n > 2) {
+                nc.drawText(c.lastLabel, left + pw, size.height - 6.dp.toPx(), pRight)
+                if (c.n > 2) {
                     val pMid = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.CENTER }
-                    nc.drawText(points[n / 2].first.takeLast(5), left + pw / 2f, size.height - 6.dp.toPx(), pMid)
+                    nc.drawText(c.midLabel, left + pw / 2f, size.height - 6.dp.toPx(), pMid)
                 }
             }
         }
@@ -1317,6 +1467,14 @@ fun UpdateBlock(repo: Repo) {
     }
     Spacer(Modifier.height(8.dp))
     SBButton(repo.t("检查更新", "Check for updates"), { scope.launch { repo.checkUpdate(silent = false) } }, primary = false, enabled = u?.checking != true, icon = Icons.Rounded.Refresh)
+    Spacer(Modifier.height(10.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(repo.t("自动检查更新", "Auto-check updates"), style = MaterialTheme.typography.bodyLarge)
+            Text(repo.t("启动应用时自动检查新版本", "Check for new versions at launch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = repo.autoCheck, onCheckedChange = { repo.applyAutoCheck(it) })
+    }
     }
 }
 
@@ -1372,14 +1530,6 @@ fun SettingsScreen(repo: Repo) {
             SBCard {
                 Text(repo.t("更新", "Updates"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(repo.t("检查更新", "Check for updates"), style = MaterialTheme.typography.bodyLarge)
-                        Text(repo.t("启动时自动检查新版本", "Automatically check for new versions at launch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = repo.autoCheck, onCheckedChange = { repo.applyAutoCheck(it) })
-                }
-                Spacer(Modifier.height(10.dp))
                 UpdateBlock(repo)
             }
             Spacer(Modifier.height(12.dp))
@@ -1423,9 +1573,9 @@ fun AboutScreen(repo: Repo) {
                         Modifier.size(112.dp).graphicsLayer { alpha = glow; scaleX = logoScale; scaleY = logoScale }
                             .clip(CircleShape).background(cs.primary.copy(alpha = 0.18f))
                     )
-                    Surface(shape = RoundedCornerShape(30.dp), color = cs.primary, modifier = Modifier.size(78.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.School, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(40.dp))
+                    Surface(shape = RoundedCornerShape(30.dp), color = Color(0xFF6750A4), modifier = Modifier.size(78.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }) {
+                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp)), contentAlignment = Alignment.Center) {
+                            Image(painter = painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(124.dp))
                         }
                     }
                 }
@@ -1457,10 +1607,6 @@ fun AboutScreen(repo: Repo) {
                         repo.t("原生 Android 成绩记录应用，使用 Kotlin 与 Jetpack Compose 构建。成绩与设置保存在本机，离线可用；也可以连接你自己的 GitHub 私有仓库同步。", "Native Android grade tracker built with Kotlin and Jetpack Compose. Grades and settings stay on this device and work offline; you can also sync with your own private GitHub repository."),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(repo.t("Kotlin", "Kotlin"), "Jetpack Compose", "Material 3", repo.t("双语", "Bilingual"), repo.t("开源", "Open source")).forEach { tag -> ScorePill("", tag, "#6750A4") }
-                    }
                 }
             }
             AppearIn(1) {
@@ -1512,27 +1658,15 @@ fun AboutScreen(repo: Repo) {
                 }
             }
             AppearIn(4) {
-                SBCard {
-                    Text(repo.t("开源致谢", "Credits"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    val credits = listOf(
-                        Triple("Jetpack Compose · Material 3 Expressive", "Apache-2.0", repo.t("界面与动效基础", "UI and motion foundation")),
-                        Triple("m3e-canvas", "MIT", repo.t("Material 3 Expressive 色板与动效参考", "M3 Expressive palette and motion reference")),
-                        Triple("ui-moments", "MIT", repo.t("交互动效参考", "Interaction motion reference"))
-                    )
-                    credits.forEachIndexed { i, c ->
-                        if (i > 0) Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.Top) {
-                            Box(Modifier.padding(top = 6.dp).size(6.dp).clip(CircleShape).background(cs.primary))
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(c.first, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(c.third, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                            }
-                            Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainerHigh) {
-                                Text(c.second, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            }
+                SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { repo.sub = "credits" }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Code, contentDescription = null, tint = cs.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(repo.t("开源致谢", "Credits"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(repo.t("名称与地址", "Names and addresses"), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
+                        Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
                 }
             }
@@ -1549,6 +1683,41 @@ fun AboutScreen(repo: Repo) {
             }
             Spacer(Modifier.height(8.dp))
             Text(repo.t("成绩本 · 用 Kotlin 原生构建", "Scorebook · built natively with Kotlin"), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+fun CreditsScreen(repo: Repo) {
+    val cs = MaterialTheme.colorScheme
+    val items = listOf(
+        Triple("Jetpack Compose · Material 3", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
+        Triple("m3e-canvas", "MIT", "https://github.com/lnkiai/m3e-canvas"),
+        Triple("ui-moments", "MIT", "https://github.com/guanmo-ai/ui-moments")
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        SubHead(repo.t("开源致谢", "Credits")) { repo.sub = "about" }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items.forEachIndexed { i, c ->
+                AppearIn(i) {
+                    SBCard(Modifier.clip(RoundedCornerShape(24.dp)).clickable { openUrl(repo.ctx, c.third) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(c.first, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    Spacer(Modifier.width(8.dp))
+                                    Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainerHigh) {
+                                        Text(c.second, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(c.third, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            }
+                            Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1693,7 +1862,11 @@ fun EntryScreen(repo: Repo) {
                 Spacer(Modifier.height(6.dp))
                 PillSeg(listOf(repo.t("全科", "All subjects"), repo.t("单科", "Single subject")), if (single) 1 else 0) { single = it == 1 }
             }
-            if (single) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = single,
+                enter = expandVertically(tween(300, easing = FastOutSlowInEasing)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(240, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+            ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     subjects.forEach { s -> Chip(s.name, picked[s.id] == true) { picked[s.id] = !(picked[s.id] ?: true) } }
                 }

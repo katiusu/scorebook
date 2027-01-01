@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -16,7 +17,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.3.0-dev.2"
+const val APP_VERSION = "1.3.0-dev.3"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -478,7 +479,11 @@ class Repo(val ctx: Context) {
     fun applyLang(v: String) { lang = v; prefs.edit().putString("lang", v).apply() }
     fun applyAccent(v: String) { accent = v; prefs.edit().putString("accent", v).apply() }
     fun applyTheme(v: String) { theme = v; prefs.edit().putString("theme", v).apply(); state = state.copy(settings = state.settings.copy(theme = v, updatedAt = System.currentTimeMillis())); persist() }
-    fun applyAutoCheck(v: Boolean) { autoCheck = v; prefs.edit().putBoolean("autoCheck", v).apply() }
+    fun applyAutoCheck(v: Boolean) {
+        autoCheck = v
+        if (v) updateCheckedOnce = false
+        prefs.edit().putBoolean("autoCheck", v).apply()
+    }
 
     fun replaceState(s: AppState) { state = s; persist() }
 
@@ -557,7 +562,8 @@ class Repo(val ctx: Context) {
         if (e is SyncException) {
             return when (e.code) {
                 "HTTP_401" -> t("Token 无效或已过期（401）", "Invalid or expired token (401)")
-                "HTTP_403" -> t("没有该仓库的访问权限（403）", "No access to the repository (403)")
+                "HTTP_403" -> t("没有访问权限或 API 请求过于频繁（403）", "No access or API rate limit exceeded (403)")
+                "HTTP_429" -> t("API 请求过于频繁，请稍后再试（429）", "API rate limit exceeded, try again later (429)")
                 "HTTP_404" -> t("仓库或分支不存在（404）", "Repository or branch not found (404)")
                 "HTTP_409" -> t("云端文件已变化，请重试（409）", "Remote file changed, retry (409)")
                 "HTTP_422" -> t("提交被拒绝（422）", "Commit rejected (422)")
@@ -717,6 +723,9 @@ class Repo(val ctx: Context) {
                 val v = if (info.kind == "release") "v" + info.version else info.shortCommit
                 toast(t("发现新版本 " + v, "New version available: " + v))
             }
+        } catch (e: CancellationException) {
+            update = null
+            throw e
         } catch (e: Exception) {
             update = UpdateUi(error = errText(e))
         }
