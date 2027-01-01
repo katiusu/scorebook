@@ -85,6 +85,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
@@ -281,6 +282,9 @@ fun ScorebookApp(repo: Repo) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var importDialog by remember { mutableStateOf(false) }
+    var trendMode by remember { mutableIntStateOf(0) }
+    var trendSubjectIndex by remember { mutableIntStateOf(0) }
+    var rankSubjectId by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -348,7 +352,7 @@ fun ScorebookApp(repo: Repo) {
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
-                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry")
+                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks")
                     val enterSub = targetState in subRoutes && initialState !in subRoutes
                     val exitSub = initialState in subRoutes && targetState !in subRoutes
                     when {
@@ -365,7 +369,10 @@ fun ScorebookApp(repo: Repo) {
                 when (r) {
                     "home" -> HomeScreen(repo) { repo.editingId = null; repo.sub = "entry" }
                     "records" -> RecordsScreen(repo) { id -> repo.editingId = id; repo.sub = "entry" }
-                    "trend" -> TrendScreen(repo)
+                    "trend" -> TrendScreen(repo, trendMode, { trendMode = it }, trendSubjectIndex, { trendSubjectIndex = it }) { sid ->
+                        rankSubjectId = sid
+                        repo.sub = "ranks"
+                    }
                     "stats" -> StatsScreen(repo)
                     "me" -> MineScreen(
                         repo,
@@ -387,6 +394,7 @@ fun ScorebookApp(repo: Repo) {
                     "credits" -> CreditsScreen(repo)
                     "sync" -> SyncScreen(repo)
                     "entry" -> EntryScreen(repo)
+                    "ranks" -> RankScreen(repo, rankSubjectId)
                 }
             }
         }
@@ -894,57 +902,46 @@ fun ExamCard(repo: Repo, e: Exam, onClick: () -> Unit) {
 // ---------- trend ----------
 
 @Composable
-fun TrendScreen(repo: Repo) {
+fun TrendScreen(
+    repo: Repo,
+    mode: Int,
+    onMode: (Int) -> Unit,
+    subjectIndex: Int,
+    onSubject: (Int) -> Unit,
+    onOpenRanks: (String?) -> Unit
+) {
     val state = repo.state
     val exams = state.exams.filter { it.scores.isNotEmpty() }.sortedWith(compareBy<Exam> { it.date }.thenBy { it.createdAt })
     val fullExams = exams.filter { !it.partial }
-    var mode by remember { mutableIntStateOf(0) }
-    var subjectIndex by remember { mutableIntStateOf(0) }
     val si = subjectIndex.coerceIn(0, maxOf(0, state.subjects.size - 1))
     val subject = state.subjects.getOrNull(si)
-    val points: List<Pair<String, Double>> = when (mode) {
-        0 -> fullExams.map { it.date to it.scores.values.sum() }
-        1 -> if (subject == null) emptyList() else exams.mapNotNull { e -> e.scores[subject.id]?.let { e.date to it } }
-        2 -> exams.mapNotNull { e -> e.ranks["class"]?.let { e.date to it.toDouble() } }
-        else -> exams.mapNotNull { e -> e.ranks["grade"]?.let { e.date to it.toDouble() } }
+    val points: List<ChartPoint> = when (mode) {
+        0 -> fullExams.map { ChartPoint(it.date, it.name, it.scores.values.sum()) }
+        else -> if (subject == null) emptyList() else exams.mapNotNull { e -> e.scores[subject.id]?.let { s -> ChartPoint(e.date, e.name, s) } }
     }
-    val invert = mode >= 2
     val lineColor = if (mode == 1 && subject != null) subjectColor(subject.color) else MaterialTheme.colorScheme.primary
+    val title = if (mode == 1 && subject != null) subject.name else repo.t("总分", "Total")
+    val unit = repo.t(" 分", " pts")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
         PageHead(repo.t("趋势", "Trends"), repo.t("看见变化", "See the curve"))
         Column(Modifier.padding(horizontal = 16.dp)) {
-            PillSeg(listOf(repo.t("总分", "Total"), repo.t("单科", "Subject"), repo.t("班排", "Class"), repo.t("年排", "Grade")), mode) { mode = it }
+            PillSeg(listOf(repo.t("总分", "Total"), repo.t("单科", "Subject")), mode.coerceIn(0, 1)) { onMode(it) }
             if (mode == 1) {
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.subjects.forEachIndexed { i, s -> Chip(s.name, si == i) { subjectIndex = i } }
+                    state.subjects.forEachIndexed { i, s -> Chip(s.name, si == i) { onSubject(i) } }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SBCard {
-                val chartColor by animateColorAsState(lineColor, tween(360, easing = FastOutSlowInEasing), label = "chartColor")
-                Column(Modifier.animateContentSize()) {
-                    if (points.isEmpty()) {
-                        Text(repo.t("暂无数据", "No data yet"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), textAlign = TextAlign.Center)
-                    } else {
-                        TrendChart(points, chartColor, invert, Modifier.fillMaxWidth().height(240.dp))
-                        Spacer(Modifier.height(8.dp))
-                        AnimatedContent(
-                            targetState = points,
-                            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(120)) },
-                            label = "trendSummary"
-                        ) { pts ->
-                            val values = pts.map { it.second }
-                            val best = if (invert) values.minOrNull() ?: 0.0 else values.maxOrNull() ?: 0.0
-                            Text(
-                                repo.t("最新 ", "Latest ") + fmtNum(values.last()) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")) +
-                                    " · " + repo.t("最高 ", "Best ") + fmtNum(best) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
+            ChartCard(
+                repo = repo,
+                title = title,
+                points = points,
+                color = lineColor,
+                invert = false,
+                unit = unit,
+                modifier = Modifier.fillMaxWidth()
+            )
             if (points.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 SBCard {
@@ -959,13 +956,24 @@ fun TrendScreen(repo: Repo) {
                         label = "trendPoints"
                     ) { pts ->
                         Column {
-                            pts.reversed().forEach { (d, v) ->
+                            pts.reversed().forEach { p ->
                                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(d, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                    Text(fmtNum(v) + (if (invert) repo.t(" 名", "") else repo.t(" 分", " pts")), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text("" + p.date + " · " + p.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(fmtNum(p.value ?: 0.0) + unit, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SBCard(Modifier.clickable { onOpenRanks(if (mode == 1) subject?.id else null) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(repo.t("排名变化", "Rank trends"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(repo.t("查看班排与年排折线图", "Class and grade rank charts"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -973,170 +981,27 @@ fun TrendScreen(repo: Repo) {
     }
 }
 
-private data class ChartTarget(
-    val samples: List<Offset>,
-    val dots: List<Offset>,
-    val padLo: Float,
-    val padHi: Float,
-    val n: Int,
-    val firstLabel: String,
-    val midLabel: String,
-    val lastLabel: String
-)
-
-private fun sampleCurve(pts: List<Offset>, count: Int): List<Offset> {
-    if (pts.isEmpty()) return emptyList()
-    if (pts.size == 1) return List(count) { pts[0] }
-    val segs = pts.size - 1
-    val out = ArrayList<Offset>(count)
-    for (k in 0 until count) {
-        val u = k * segs / (count - 1).toFloat()
-        val i = u.toInt().coerceAtMost(segs - 1)
-        val t = (u - i).coerceIn(0f, 1f)
-        val p0 = pts[i]
-        val p1 = pts[i + 1]
-        val midX = (p0.x + p1.x) / 2f
-        val u1 = 1f - t
-        val x = u1 * u1 * u1 * p0.x + 3f * u1 * u1 * t * midX + 3f * u1 * t * t * midX + t * t * t * p1.x
-        val y = u1 * u1 * u1 * p0.y + 3f * u1 * u1 * t * p0.y + 3f * u1 * t * t * p1.y + t * t * t * p1.y
-        out.add(Offset(x, y))
-    }
-    return out
-}
-
-private fun buildChartTarget(points: List<Pair<String, Double>>, invert: Boolean): ChartTarget {
-    val values = points.map { it.second }
-    val minV = values.minOrNull() ?: 0.0
-    val maxV = values.maxOrNull() ?: 1.0
-    val lo = if (invert) maxV else minV
-    val hi = if (invert) minV else maxV
-    val range = (hi - lo).let { if (it < 1e-6) 1.0 else it }
-    val padLo = lo - range * 0.15
-    val padHi = hi + range * 0.15
-    val denom = padHi - padLo
-    val n = points.size
-    val dots = points.mapIndexed { i, p ->
-        val x = if (n == 1) 0.5f else i / (n - 1).toFloat()
-        val y = ((padHi - p.second) / denom).toFloat()
-        Offset(x, y)
-    }
-    val samples = sampleCurve(dots, 56)
-    val first = points.first().first.takeLast(5)
-    val last = points.last().first.takeLast(5)
-    val mid = if (n > 2) points[n / 2].first.takeLast(5) else ""
-    return ChartTarget(samples, dots, padLo.toFloat(), padHi.toFloat(), n, first, mid, last)
-}
-
-private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
-private fun lerpOffset(a: Offset, b: Offset, t: Float): Offset = Offset(lerpF(a.x, b.x, t), lerpF(a.y, b.y, t))
-
 @Composable
-fun TrendChart(points: List<Pair<String, Double>>, color: Color, invert: Boolean, modifier: Modifier = Modifier) {
-    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-    val target = remember(points, invert) { buildChartTarget(points, invert) }
-    var cur by remember { mutableStateOf<ChartTarget?>(null) }
-    var prev by remember { mutableStateOf<ChartTarget?>(null) }
-    val t = remember { Animatable(1f) }
-    LaunchedEffect(target) {
-        val c = cur
-        if (c == null) {
-            cur = target
-            prev = null
-            t.snapTo(0f)
-            t.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
-        } else if (c != target) {
-            prev = c
-            cur = target
-            t.snapTo(0f)
-            t.animateTo(1f, tween(660, easing = FastOutSlowInEasing))
-        }
+fun RankScreen(repo: Repo, subjectId: String?) {
+    val state = repo.state
+    val exams = state.exams.filter { it.scores.isNotEmpty() }.sortedWith(compareBy<Exam> { it.date }.thenBy { it.createdAt })
+    val subject = subjectId?.let { id -> state.subjects.firstOrNull { it.id == id } }
+    val scoped = if (subject == null) exams.filter { !it.partial } else exams.filter { it.scores.containsKey(subject.id) }
+    val classPoints = scoped.map { e ->
+        ChartPoint(e.date, e.name, (if (subject == null) e.ranks["class"] else e.subjectRanks[subject.id]?.get("class"))?.toDouble())
     }
-    Canvas(modifier) {
-        val left = 44.dp.toPx()
-        val right = 12.dp.toPx()
-        val top = 16.dp.toPx()
-        val bottom = 28.dp.toPx()
-        val pw = size.width - left - right
-        val ph = size.height - top - bottom
-        if (pw <= 0f || ph <= 0f) return@Canvas
-        val c = cur ?: return@Canvas
-        val p = prev
-        val prog = t.value
-        val morph = p != null
-        val padLo = if (p != null) lerpF(p.padLo, c.padLo, prog) else c.padLo
-        val padHi = if (p != null) lerpF(p.padHi, c.padHi, prog) else c.padHi
-        val textAlpha = ((if (morph) 1f else prog) * 255).toInt().coerceIn(0, 255)
-        val textPaint = android.graphics.Paint().apply {
-            this.color = labelColor.toArgb()
-            textSize = 11.sp.toPx()
-            isAntiAlias = true
-            alpha = textAlpha
-        }
-        for (i in 0..3) {
-            val y = top + ph * i / 3f
-            drawLine(gridColor, Offset(left, y), Offset(left + pw, y), strokeWidth = 1.dp.toPx())
-        }
-        drawIntoCanvas { canvas ->
-            val nc = canvas.nativeCanvas
-            val axisPaint = android.graphics.Paint(textPaint).apply { alpha = ((if (morph) 1f else prog) * 255).toInt().coerceIn(0, 255) }
-            for (i in 0..3) {
-                val y = top + ph * i / 3f
-                val v = padHi - (padHi - padLo) * i / 3f
-                nc.drawText(if (invert) Math.round(v).toString() else fmtNum(Math.round(v * 10) / 10.0), 4.dp.toPx(), y + 4.dp.toPx(), axisPaint)
-            }
-        }
-        val samples = if (p != null && p.samples.size == c.samples.size) {
-            List(c.samples.size) { i -> lerpOffset(p.samples[i], c.samples[i], prog) }
-        } else c.samples
-        val screen = samples.map { Offset(left + it.x * pw, top + it.y * ph) }
-        val dots = c.dots.map { Offset(left + it.x * pw, top + it.y * ph) }
-        val dotAlpha = if (morph) (prog * 1f) else prog
-        val dotScale = if (morph) lerpF(1.1f, 1f, prog) else lerpF(0.4f, 1f, prog)
-        val render: DrawScope.() -> Unit = {
-            if (c.n == 1) {
-                drawCircle(color.copy(alpha = dotAlpha), radius = 5.dp.toPx(), center = screen[0])
-            } else {
-                val linePath = Path().apply {
-                    moveTo(screen[0].x, screen[0].y)
-                    for (i in 1 until screen.size) lineTo(screen[i].x, screen[i].y)
-                }
-                val areaPath = Path().apply {
-                    addPath(linePath)
-                    lineTo(screen.last().x, top + ph)
-                    lineTo(screen.first().x, top + ph)
-                    close()
-                }
-                drawPath(areaPath, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.22f), Color.Transparent), startY = top, endY = top + ph))
-                drawPath(linePath, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                dots.forEach {
-                    drawCircle(Color.White, radius = 5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
-                    drawCircle(color, radius = 3.5.dp.toPx() * dotScale, center = it, alpha = dotAlpha)
-                }
-            }
-        }
-        if (!morph) {
-            clipRect(left = left - 8.dp.toPx(), top = 0f, right = left + pw * prog + 8.dp.toPx(), bottom = size.height) { render() }
-        } else {
-            render()
-        }
-        drawIntoCanvas { canvas ->
-            val nc = canvas.nativeCanvas
-            if (c.n >= 1) {
-                val pLeft = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.LEFT }
-                nc.drawText(c.firstLabel, left, size.height - 6.dp.toPx(), pLeft)
-                val pRight = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.RIGHT }
-                nc.drawText(c.lastLabel, left + pw, size.height - 6.dp.toPx(), pRight)
-                if (c.n > 2) {
-                    val pMid = android.graphics.Paint(textPaint).apply { textAlign = android.graphics.Paint.Align.CENTER }
-                    nc.drawText(c.midLabel, left + pw / 2f, size.height - 6.dp.toPx(), pMid)
-                }
-            }
+    val gradePoints = scoped.map { e ->
+        ChartPoint(e.date, e.name, (if (subject == null) e.ranks["grade"] else e.subjectRanks[subject.id]?.get("grade"))?.toDouble())
+    }
+    val scopeName = if (subject == null) repo.t("总分", "Total") else subject.name
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
+        SubHead(scopeName + repo.t(" · 排名", " · Ranks")) { repo.sub = null }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ChartCard(repo = repo, title = repo.t("班排", "Class rank"), points = classPoints, color = MaterialTheme.colorScheme.primary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth())
+            ChartCard(repo = repo, title = repo.t("年排", "Grade rank"), points = gradePoints, color = MaterialTheme.colorScheme.tertiary, invert = true, unit = repo.t(" 名", ""), modifier = Modifier.fillMaxWidth())
         }
     }
 }
-
-// ---------- stats ----------
 
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
@@ -1819,6 +1684,7 @@ fun EntryScreen(repo: Repo) {
     val existing = repo.editingId?.let { id -> repo.state.exams.firstOrNull { it.id == id } }
     val idKey = existing?.id
     val subjects = repo.state.subjects
+    val clipboard = LocalClipboardManager.current
     var name by remember(idKey) { mutableStateOf(existing?.name ?: "") }
     var date by remember(idKey) { mutableStateOf(normalizeDate(existing?.date ?: today())) }
     var showPicker by remember { mutableStateOf(false) }
@@ -1838,6 +1704,16 @@ fun EntryScreen(repo: Repo) {
             subjects.forEach { s -> this[s.id] = existing == null || existing.scores.containsKey(s.id) }
         }
     }
+    val subjectRankText = remember(idKey) {
+        mutableStateMapOf<String, String>().apply {
+            subjects.forEach { s ->
+                existing?.subjectRanks?.get(s.id)?.let { r ->
+                    r["class"]?.let { this[s.id + ":c"] = it.toString() }
+                    r["grade"]?.let { this[s.id + ":g"] = it.toString() }
+                }
+            }
+        }
+    }
     val shownSubjects = if (single) subjects.filter { picked[it.id] == true } else subjects
     val total = shownSubjects.mapNotNull { scoreText[it.id]?.trim()?.toDoubleOrNull() }.sum()
     val shownTotal by animateFloatAsState(
@@ -1849,6 +1725,31 @@ fun EntryScreen(repo: Repo) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
         SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.sub = null }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SBButton(repo.t("从剪贴板导入 JSON", "Import JSON from clipboard"), {
+                val text = clipboard.getText()?.text ?: ""
+                val (draft, err) = parseExamDraft(text, subjects)
+                if (draft == null) {
+                    repo.toast(err ?: repo.t("JSON 格式不正确", "Invalid JSON"))
+                } else {
+                    if (draft.name.isNotBlank()) name = draft.name
+                    date = draft.date
+                    if (draft.type in TYPES) type = draft.type
+                    note = draft.note
+                    val asSingle = if (draft.mode == "single") true else false
+                    single = asSingle
+                    subjects.forEach { s -> picked[s.id] = if (asSingle) draft.scores.containsKey(s.id) else true }
+                    scoreText.clear()
+                    draft.scores.forEach { (k, v) -> scoreText[k] = fmtNum(v) }
+                    subjectRankText.clear()
+                    draft.subjectRanks.forEach { (k, m) ->
+                        m["class"]?.let { subjectRankText[k + ":c"] = it.toString() }
+                        m["grade"]?.let { subjectRankText[k + ":g"] = it.toString() }
+                    }
+                    draft.ranks["class"]?.let { classRank = it.toString() }
+                    draft.ranks["grade"]?.let { gradeRank = it.toString() }
+                    repo.toast(repo.t("已导入，请检查后保存", "Imported; review and save"))
+                }
+            }, Modifier.fillMaxWidth(), primary = false, icon = Icons.Rounded.ContentPaste)
             SBField(name, { name = it }, repo.t("考试名称", "Exam name"), Modifier.fillMaxWidth(), placeholder = repo.t("如：高三第一次月考", "e.g. Senior 3 first monthly exam"))
             SBField(
                 date,
@@ -1873,7 +1774,10 @@ fun EntryScreen(repo: Repo) {
             Column {
                 Text(repo.t("模式", "Mode"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                PillSeg(listOf(repo.t("全科", "All subjects"), repo.t("单科", "Single subject")), if (single) 1 else 0) { single = it == 1 }
+                PillSeg(listOf(repo.t("全科", "All subjects"), repo.t("单科", "Single subject")), if (single) 1 else 0) { sel ->
+                    if (sel == 1 && existing == null) subjects.forEach { s -> picked[s.id] = false }
+                    single = sel == 1
+                }
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = single,
@@ -1890,15 +1794,22 @@ fun EntryScreen(repo: Repo) {
                 if (shownSubjects.isEmpty()) Text(repo.t("请先选择科目", "Select a subject first"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 shownSubjects.forEachIndexed { idx, s ->
                     AppearIn(idx) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(s.color)))
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(s.name, style = MaterialTheme.typography.bodyLarge)
-                                Text(repo.t("满分 ", "Full ") + fmtNum(s.full), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(subjectColor(s.color)))
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(s.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(repo.t("满分 ", "Full ") + fmtNum(s.full), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                SBField(scoreText[s.id] ?: "", { v -> scoreText[s.id] = v }, repo.t("分数", "Score"), Modifier.width(130.dp), numeric = true)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            SBField(scoreText[s.id] ?: "", { v -> scoreText[s.id] = v }, repo.t("分数", "Score"), Modifier.width(130.dp), numeric = true)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(start = 16.dp)) {
+                                SBField(subjectRankText[s.id + ":c"] ?: "", { v -> subjectRankText[s.id + ":c"] = v.filter { c -> c.isDigit() } }, repo.t("班排（选填）", "Class rank (opt.)"), Modifier.weight(1f), numeric = true)
+                                SBField(subjectRankText[s.id + ":g"] ?: "", { v -> subjectRankText[s.id + ":g"] = v.filter { c -> c.isDigit() } }, repo.t("年排（选填）", "Grade rank (opt.)"), Modifier.weight(1f), numeric = true)
+                            }
                         }
                     }
                 }
@@ -1930,6 +1841,13 @@ fun EntryScreen(repo: Repo) {
                             val ranks = mutableMapOf<String, Int>()
                             classRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["class"] = it }
                             gradeRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["grade"] = it }
+                            val subjectRanks = mutableMapOf<String, Map<String, Int>>()
+                            shownSubjects.forEach { s ->
+                                val sr = mutableMapOf<String, Int>()
+                                subjectRankText[s.id + ":c"]?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { sr["class"] = it }
+                                subjectRankText[s.id + ":g"]?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { sr["grade"] = it }
+                                if (sr.isNotEmpty()) subjectRanks[s.id] = sr
+                            }
                             val now = System.currentTimeMillis()
                             val exam = Exam(
                                 id = existing?.id ?: uid("e"),
@@ -1940,6 +1858,7 @@ fun EntryScreen(repo: Repo) {
                                 partial = single,
                                 scores = map,
                                 ranks = ranks,
+                                subjectRanks = subjectRanks,
                                 note = note.trim(),
                                 createdAt = existing?.createdAt ?: now,
                                 updatedAt = now

@@ -11,13 +11,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.3.1"
+const val APP_VERSION = "1.4.0-dev.1"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -42,6 +43,7 @@ data class Exam(
     val partial: Boolean = false,
     val scores: Map<String, Double> = emptyMap(),
     val ranks: Map<String, Int> = emptyMap(),
+    val subjectRanks: Map<String, Map<String, Int>> = emptyMap(),
     val note: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0
@@ -98,6 +100,9 @@ fun Exam.toJson(): JSONObject = JSONObject()
     .put("mode", mode).put("partial", partial)
     .put("scores", JSONObject().apply { for ((k, v) in scores) put(k, v) })
     .put("ranks", JSONObject().apply { for ((k, v) in ranks) put(k, v) })
+    .put("subjectRanks", JSONObject().apply {
+        for ((sid, m) in subjectRanks) put(sid, JSONObject().apply { for ((k, v) in m) put(k, v) })
+    })
     .put("note", note).put("createdAt", createdAt).put("updatedAt", updatedAt)
 
 fun Settings.toJson(): JSONObject = JSONObject()
@@ -147,6 +152,20 @@ private fun parseExam(o: JSONObject?): Exam? {
             if (v > 0) ranks[k] = v
         }
     }
+    val subjectRanks = mutableMapOf<String, Map<String, Int>>()
+    val srObj = o.optJSONObject("subjectRanks")
+    if (srObj != null) {
+        for (sid in srObj.keys()) {
+            val inner = srObj.optJSONObject(sid)
+            if (inner == null) continue
+            val m = mutableMapOf<String, Int>()
+            for (k in inner.keys()) {
+                val v = inner.optInt(k, -1)
+                if (v > 0) m[k] = v
+            }
+            if (m.isNotEmpty()) subjectRanks[sid] = m
+        }
+    }
     return Exam(
         id = id,
         date = normalizeDate(o.optString("date", today())),
@@ -156,10 +175,116 @@ private fun parseExam(o: JSONObject?): Exam? {
         partial = o.optBoolean("partial", o.optString("mode", "full") == "single"),
         scores = scores,
         ranks = ranks,
+        subjectRanks = subjectRanks,
         note = o.optString("note", ""),
         createdAt = o.optLong("createdAt", 0L),
         updatedAt = o.optLong("updatedAt", 0L)
     )
+}
+
+data class ExamDraft(
+    val name: String = "",
+    val date: String = today(),
+    val type: String = "模考",
+    val mode: String = "full",
+    val note: String = "",
+    val ranks: Map<String, Int> = emptyMap(),
+    val scores: Map<String, Double> = emptyMap(),
+    val subjectRanks: Map<String, Map<String, Int>> = emptyMap()
+)
+
+// 解析剪贴板中的 AI 代填 JSON：成功返回 (草稿, null)，失败返回 (null, 中文错误信息)。
+// scores / subjectRanks 的键按科目 id 或 name（trim、忽略大小写）解析，结果统一用科目 id 作键。
+fun parseExamDraft(text: String, subjects: List<Subject>): Pair<ExamDraft?, String?> {
+    var raw = text.trim()
+    if (raw.startsWith("```")) {
+        raw = raw.substringAfter("\n", "").trimEnd()
+        if (raw.endsWith("```")) raw = raw.removeSuffix("```").trimEnd()
+    }
+    if (raw.isEmpty()) return null to "剪贴板内容为空"
+    val any = try {
+        JSONTokener(raw).nextValue()
+    } catch (e: Exception) {
+        return null to "内容不是有效的 JSON"
+    }
+    if (any !is JSONObject) return null to "JSON 顶层必须是对象"
+    val o = any
+
+    val byKey = mutableMapOf<String, String>()
+    for (s in subjects) {
+        val nameKey = s.name.trim().lowercase(Locale.ROOT)
+        if (nameKey.isNotEmpty()) byKey[nameKey] = s.id
+        val idKey = s.id.trim().lowercase(Locale.ROOT)
+        if (idKey.isNotEmpty()) byKey[idKey] = s.id
+    }
+    fun resolve(key: String): String? {
+        val k = key.trim().lowercase(Locale.ROOT)
+        return if (k.isEmpty()) null else byKey[k]
+    }
+    fun unknownMsg(key: String): String = if (key.trim().isEmpty()) "科目名不能为空" else "未知科目：" + key.trim()
+
+    // 读取 {class, grade}：非数字报错，非正数或非整数的值忽略。
+    fun readRanks(obj: JSONObject): Pair<Map<String, Int>?, String?> {
+        val out = mutableMapOf<String, Int>()
+        for (k in obj.keys()) {
+            if (k != "class" && k != "grade") continue
+            val v = obj.opt(k)
+            if (v !is Number) return null to "排名必须是数字"
+            val d = v.toDouble()
+            if (d > 0.0 && d == Math.floor(d) && d <= Int.MAX_VALUE.toDouble()) out[k] = d.toInt()
+        }
+        return out to null
+    }
+
+    val scores = mutableMapOf<String, Double>()
+    val scoresObj = o.opt("scores")
+    if (scoresObj != null && scoresObj != JSONObject.NULL) {
+        if (scoresObj !is JSONObject) return null to "scores 必须是对象"
+        for (k in scoresObj.keys()) {
+            val v = scoresObj.opt(k)
+            if (v !is Number) return null to "分数必须是数字"
+            val id = resolve(k) ?: return null to unknownMsg(k)
+            scores[id] = v.toDouble()
+        }
+    }
+    if (scores.isEmpty()) return null to "没有可识别的成绩"
+
+    val ranks = mutableMapOf<String, Int>()
+    val ranksObj = o.opt("ranks")
+    if (ranksObj != null && ranksObj != JSONObject.NULL) {
+        if (ranksObj !is JSONObject) return null to "ranks 必须是对象"
+        val (r, err) = readRanks(ranksObj)
+        if (err != null || r == null) return null to (err ?: "排名格式不正确")
+        ranks.putAll(r)
+    }
+
+    val subjectRanks = mutableMapOf<String, Map<String, Int>>()
+    val srObj = o.opt("subjectRanks")
+    if (srObj != null && srObj != JSONObject.NULL) {
+        if (srObj !is JSONObject) return null to "subjectRanks 必须是对象"
+        for (k in srObj.keys()) {
+            val id = resolve(k) ?: return null to unknownMsg(k)
+            val inner = srObj.opt(k)
+            if (inner !is JSONObject) return null to "科目排名必须是对象"
+            val (r, err) = readRanks(inner)
+            if (err != null || r == null) return null to (err ?: "排名格式不正确")
+            if (r.isNotEmpty()) subjectRanks[id] = r
+        }
+    }
+
+    val rawDate = o.optString("date", "").trim()
+    val typeRaw = o.optString("type", "").trim()
+    val modeRaw = o.optString("mode", "full").trim().lowercase(Locale.ROOT)
+    return ExamDraft(
+        name = o.optString("name", "").trim().ifEmpty { "考试" },
+        date = if (rawDate.isEmpty()) today() else normalizeDate(rawDate),
+        type = if (typeRaw in TYPES) typeRaw else "模考",
+        mode = if (modeRaw == "single") "single" else "full",
+        note = o.optString("note", ""),
+        ranks = ranks,
+        scores = scores,
+        subjectRanks = subjectRanks
+    ) to null
 }
 
 private fun parseSettings(o: JSONObject?): Settings {
@@ -518,15 +643,15 @@ class Repo(val ctx: Context) {
     fun deleteSubject(id: String) {
         val now = System.currentTimeMillis()
         val exams = state.exams.mapNotNull { e ->
-            if (!e.scores.containsKey(id) && !e.ranks.containsKey(id)) e
+            if (!e.scores.containsKey(id) && !e.ranks.containsKey(id) && !e.subjectRanks.containsKey(id)) e
             else {
-                val ne = e.copy(scores = e.scores - id, ranks = e.ranks - id, updatedAt = now)
+                val ne = e.copy(scores = e.scores - id, ranks = e.ranks - id, subjectRanks = e.subjectRanks - id, updatedAt = now)
                 if (ne.scores.isEmpty() && ne.partial) null else ne
             }
         }
         val tomb = state.tombstones.toMutableMap()
         for (old in state.exams) {
-            if (exams.none { it.id == old.id } && old.scores.containsKey(id)) tomb[old.id] = now
+            if (exams.none { it.id == old.id } && (old.scores.containsKey(id) || old.subjectRanks.containsKey(id))) tomb[old.id] = now
         }
         val targets = state.settings.targets - id
         state = state.copy(
