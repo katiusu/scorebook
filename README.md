@@ -2,9 +2,9 @@
 
 Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin + Jetpack Compose 实现，不使用 WebView 或 Web 技术。
 
-- 包名 `io.github.scorebook`，版本 `1.4.0-dev.16`（versionCode 23），Apache-2.0。
+- 包名 `io.github.scorebook`，版本 `1.4.0-dev.17`（versionCode 24），Apache-2.0。
 - 只支持 Android 8.0+（minSdk 26），应用完全离线可用。
-- 启动器图标沿用原版蓝紫渐变成绩折线样式；面向 Android 17（compileSdk / targetSdk 37）：全面 edge-to-edge 沉浸式（内容延伸至透明状态栏与手势导航栏下方）、启用预测性返回手势并支持手势跟手预览。
+- 启动器图标沿用原版蓝紫渐变成绩折线样式；compileSdk 37.1，targetSdk 35（dev.17 起临时回退 35 做 Android 17 动画对照排查，见 `docs/animations.md` 第 8 节）；全面 edge-to-edge 沉浸式（内容延伸至透明状态栏与手势导航栏下方）、启用预测性返回手势并支持手势跟手预览。
 
 ## 功能
 
@@ -25,10 +25,11 @@ Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin
 - **删除与覆盖确认**：删除考试、删除科目、清空所有数据、清空已有目标、导入备份覆盖本机数据等会丢失数据的操作一律先弹确认框，取消、点空白或返回键关闭时不做任何更改。
 - **返回栈与预测性返回**：顶部返回按钮、系统返回键与预测性返回手势统一走页面栈（关于 → 设置 → 来源页面；开源致谢 → 关于 → 设置；GitHub 同步 → 我的；排名 → 趋势；考试详情 → 来源页面（首页/记录）；编辑 → 详情 → 来源页面；录入 → 来源页面；AI 填写覆盖层 → 录入页）。返回手势进行时页面会跟手缩放、淡出并位移，取消则回弹。
 - **动画始终开启且平滑细腻**：页面方向感知切换、底部导航滑动指示器、列表交错入场与位移动画、数字滚动、折线 morph、颜色平滑过渡等，没有关闭动画的开关。折线图数据点绘制在最上层且边缘点（含光晕/波纹）完整显示不被裁切：初次揭晓时逐点弹性放大落位，曲线变形时点沿路径移动并回弹；点选时选中点弹簧放大（约 1.5 倍）并带柔和光晕、外圈细环只扩散一次、选中点下方出现一条指向 x 轴的细竖线，切换选中点时高亮中心从旧点弹簧滑到新点，取消选择时光晕与竖线随弹簧平滑回弹淡出（卡片图与全屏长图一致，灰色无排名点同样适用）。底栏指示器、导航图标、芯片、分段滑块、按钮、对话框、卡片与列表入场等统一采用带轻微过冲的弹簧动效。页面转场（1.4.0-dev.16 起）：**子页（设置、关于、开源致谢、GitHub 同步、排名、录入、考试详情）不播放任何页面切换动画**——进入子页、子页返回、子页之间切换、打开 AI 填写页都是瞬间切换，没有左右滑动/淡入/缩放；底栏与 FAB 在进出子页时也直接显示/隐藏，不淡入不滑出。所有页面的卡片与列表入场动画保持关闭（AppearIn / SBCard 不播放）。标签页之间切换保留原有的整页淡入纵向滑动切换。图表加载时的横向擦除（排名子页的图表也已关闭载入擦除，保持静态）、数字滚动、曲线 morph、数据点与指示器弹簧等内容级动画不受影响。
+- **dev.17 对照构建**：代码与 dev.16 完全相同，仅把 targetSdk 从 37 回退到 35（编译仍用 compileSdk 37.1，保留 `enableOnBackInvokedCallback`），用于判断子页打开/关闭时的「从下向上」动画是否来自 Android 17 针对 targetSdk 37 应用的平台过渡，而不是应用内 Compose 动画。
 
 ## 构建
 
-APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`，JDK 21、Gradle 9.6.0、AGP 9.5.3、Kotlin 2.4.21、Compose BOM 2026.12.00、compileSdk 37.1 / targetSdk 37），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
+APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`，JDK 21、Gradle 9.6.0、AGP 9.5.3、Kotlin 2.4.21、Compose BOM 2026.12.00、compileSdk 37.1 / targetSdk 35），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
 
 ## 数据与旧版
 

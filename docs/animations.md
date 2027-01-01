@@ -56,3 +56,19 @@
 - 改动（MainActivity.kt）：任何涉及子页的转场 `EnterTransition.None togetherWith ExitTransition.None`；底栏/FAB 改 `if (showBar)` 无动画；AI 填写页浮层改 `if (repo.aiOpen)` 无动画；RankScreen 两张图表 `ChartCard(..., animated = false)`。tags 标签页之间的纵向切换保留。
 - 遗留未动：子页内交互触发的动画（录入页单科/全科切换的 expandVertically、设置更新检查的 animateContentSize、对话框/按钮/滑块等弹簧、图表 morph 与点选动画）、预测性返回手势跟手预览。
 - 版本：1.4.0-dev.16（versionCode 23）。
+
+## 8. dev.17：targetSdk 回退 35 的对照实验（排查「从下向上」）
+
+- 用户反馈（m02902/m02915/m02949）：打开/关闭子页（A：设置、详情、录入等）时仍看到「从下向上」动画；用户自行对比认为问题从 dev.7 → dev.8 出现。
+- dev.7（31c4ccd）→ dev.8（b077421）git 差异核实（8 文件 +225/-80）：
+  - AnimatedContent 的 targetState = route 与 transitionSpec 在 dev.7 / dev.8 逐字相同（进子页横向右滑入、出子页横向滑出、标签页之间纵向 fade/slide/scale）。
+  - 动画相关新增只有：BackHandler → PredictiveBackHandler（dev.8 起现 :344-359）+ AnimatedContent 容器 graphicsLayer 跟手缩放/淡出/translationX（现 :383-390）；Charts.kt 选中点 rememberInfiniteTransition 脉动光晕 + 数据点逐点弹跳揭晓；Charts 点裁剪改为 clipRect 横向揭开。
+  - 其他：路由 var sub: String? → var stack: List<String>（openSub/rootSub/backSub/closeSubs）；showBar = repo.sub == null && !repo.aiOpen；Scaffold contentWindowInsets = WindowInsets.statusBars；子页尾部 Spacer(Modifier.navigationBarsPadding())；删除/覆盖确认弹窗；Manifest 新增 android:enableOnBackInvokedCallback="true"。
+  - 构建升级：Compose BOM 2024.12.01 → 2026.12.00（Compose 1.13.1）、activity-compose 1.9.3 → 1.13.1、core-ktx 1.15.0 → 1.20.0、compileSdk/targetSdk 35 → 37、AGP 8.7.3 → 9.5.3、Kotlin 2.0.21 → 2.4.21、Gradle 8.9 → 9.6.0；versionCode 14 → 15。
+  - 结论：dev.8 源码里没有新增页面级纵向动画；若现象确从 dev.8 起出现，只可能来自 targetSdk 37/Android 17 平台行为（含预测性返回）或 Compose 1.13.1 库行为。
+- dev.16 源码核查（e1e86e9）：子页转场已为 EnterTransition.None togetherWith ExitTransition.None（fromSub || toSub）；底栏/FAB/AI 浮层为 if 直接显隐；LocalEntryAnim provides false 关闭 AppearIn/SBCard；子页内仅剩录入页单科/全科切换 AnimatedVisibility(expandVertically)（首次进入 visible=true 不播）、设置更新检查 animateContentSize、图表点选/展开、预测性返回跟手 graphicsLayer。理论上 A 场景（点进子页/返回）不应有任何向上动画。
+- 设备版本重要发现：用户多次在 Download 里的多个 artifact 之间切换安装。2027-01-01 22:01–22:30（设备时间）装的是 dev.16（versionCode 23，zip (14) md5 4418892a6f83472a8674628a8281c1df）；22:30:02 又装回了 dev.14（versionCode 21，md5 7f5f24307ae1805ba3e68ede5a7c06d2 = zip (12)）。dev.14 仍有 AppearIn/SBCard 24/28dp 上移、底栏弹上、FAB 放大与子页横向滑入——在 dev.14 上看到「从下向上」是预期行为。以后排查症状前必须先确认当时安装的 versionCode/md5。
+- dev.17 改动（在 e1e86e9 基础）：android/app/build.gradle.kts 的 targetSdk = 37 → 35（compileSdk 保持 37.1，Compose BOM 保持 2026.12.00，Manifest 保留 enableOnBackInvokedCallback=true 以免破坏返回手势）；versionCode 24 / versionName 1.4.0-dev.17；Model.kt APP_VERSION。没有任何动画代码改动。
+- 判定方法：在 Android 17 设备上分别装 dev.16（zip (14)）与 dev.17，同一操作（点进设置/详情再返回）对比：
+  - dev.17 动画消失 → 是 Android 17 对 targetSdk 37 应用的平台窗口/返回过渡；可进一步只回退 Compose BOM 或把 dev.7 平台配置逐项恢复定位。
+  - dev.17 仍有 → 与 targetSdk 无关；下一步回退 Compose BOM/activity-compose 到 dev.7 版本，或录屏逐帧定位移动的具体 Composable。
