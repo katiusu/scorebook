@@ -412,7 +412,7 @@ fun ChartCard(
                 modifier = Modifier.fillMaxWidth().height(240.dp)
             )
             Spacer(Modifier.height(2.dp))
-            SChartInfo(repo, points.getOrNull(selected), unit)
+            SChartInfo(repo, selected?.let { points.getOrNull(it) }, unit)
             Spacer(Modifier.height(2.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
@@ -449,7 +449,7 @@ fun ChartCard(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    SChartInfo(repo, points.getOrNull(dSelected), unit)
+                    SChartInfo(repo, dSelected?.let { points.getOrNull(it) }, unit)
                     Spacer(Modifier.height(4.dp))
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val hs = rememberScrollState()
