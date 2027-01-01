@@ -25,7 +25,7 @@ Material 3 Expressive 风格的原生 Android 成绩记录应用，使用 Kotlin
 
 ## 构建
 
-APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`，JDK 21、Gradle 9.6.0、AGP 9.5.3、Kotlin 2.4.21、Compose BOM 2026.12.00、compileSdk/targetSdk 37），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
+APK 只通过 GitHub Actions 构建（`.github/workflows/build.yml`，JDK 21、Gradle 9.6.0、AGP 9.5.3、Kotlin 2.4.21、Compose BOM 2026.12.00、compileSdk 37.1 / targetSdk 37），使用仓库 Secrets 中的发布密钥库签名 Release 版本。推送 main、PR 或手动触发 workflow 会在 Actions 页面产出 `scorebook-release-apk` 构建产物；推送 `v*` 标签（如 `v1.3.0`）会自动创建对应 GitHub Release 并附上签名的 APK。本地不安装 Android SDK/Gradle 工具链。
 
 ## 数据与旧版
 
