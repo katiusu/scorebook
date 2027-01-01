@@ -711,7 +711,7 @@ fun ChartCard(
                         LaunchedEffect(hs.maxValue, points.size) {
                             if (hs.maxValue > 0) hs.scrollTo(hs.maxValue)
                         }
-                        val chartWidth = maxOf(maxWidth, (points.size - 1).coerceAtLeast(0) * 96.dp + 76.dp)
+                        val chartWidth = maxOf(maxWidth, ((points.size - 1).coerceAtLeast(0) * 96).dp + 76.dp)
                         Box(
                             Modifier.fillMaxWidth().height(300.dp)
                                 .graphicsLayer { alpha = if (zoom.value >= 0.999f) 1f else 0f }
