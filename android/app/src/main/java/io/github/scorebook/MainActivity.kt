@@ -1351,7 +1351,7 @@ fun SettingsScreen(repo: Repo) {
                                 .clickable { repo.applyAccent(a) },
                             contentAlignment = Alignment.Center
                         ) {
-                            AnimatedVisibility(
+                            androidx.compose.animation.AnimatedVisibility(
                                 visible = sel,
                                 enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.3f) + fadeIn(tween(160)),
                                 exit = scaleOut(tween(140)) + fadeOut(tween(100))
