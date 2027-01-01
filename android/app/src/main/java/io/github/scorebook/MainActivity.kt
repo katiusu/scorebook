@@ -1214,7 +1214,7 @@ fun SettingsScreen(repo: Repo) {
                 PillSeg(
                     listOf(repo.t("跟随系统", "System"), repo.t("浅色", "Light"), repo.t("深色", "Dark")),
                     when (repo.theme) { "light" -> 1; "dark" -> 2; else -> 0 }
-                ) { idx -> repo.setTheme(listOf("auto", "light", "dark")[idx]) }
+                ) { idx -> repo.applyTheme(listOf("auto", "light", "dark")[idx]) }
                 Spacer(Modifier.height(14.dp))
                 Text(repo.t("强调色", "Accent color"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
@@ -1224,7 +1224,7 @@ fun SettingsScreen(repo: Repo) {
                         Box(
                             Modifier.size(40.dp).clip(CircleShape).background(Color(accentPreview(a)))
                                 .border(3.dp, if (sel) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
-                                .clickable { repo.setAccent(a) },
+                                .clickable { repo.applyAccent(a) },
                             contentAlignment = Alignment.Center
                         ) {
                             if (sel) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -1236,7 +1236,7 @@ fun SettingsScreen(repo: Repo) {
             SBCard {
                 Text(repo.t("语言", "Language"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
-                PillSeg(listOf("简体中文", "English"), if (repo.lang == "en") 1 else 0) { idx -> repo.setLang(if (idx == 1) "en" else "zh") }
+                PillSeg(listOf("简体中文", "English"), if (repo.lang == "en") 1 else 0) { idx -> repo.applyLang(if (idx == 1) "en" else "zh") }
             }
             Spacer(Modifier.height(12.dp))
             SBCard {
@@ -1247,7 +1247,7 @@ fun SettingsScreen(repo: Repo) {
                         Text(repo.t("检查更新", "Check for updates"), style = MaterialTheme.typography.bodyLarge)
                         Text(repo.t("启动时自动检查新版本", "Automatically check for new versions at launch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = repo.autoCheck, onCheckedChange = { repo.setAutoCheck(it) })
+                    Switch(checked = repo.autoCheck, onCheckedChange = { repo.applyAutoCheck(it) })
                 }
                 Spacer(Modifier.height(10.dp))
                 UpdateBlock(repo)

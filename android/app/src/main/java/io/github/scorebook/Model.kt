@@ -462,10 +462,10 @@ class Repo(val ctx: Context) {
 
     fun toast(msg: String) { android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show() }
 
-    fun setLang(v: String) { lang = v; prefs.edit().putString("lang", v).apply() }
-    fun setAccent(v: String) { accent = v; prefs.edit().putString("accent", v).apply() }
-    fun setTheme(v: String) { theme = v; prefs.edit().putString("theme", v).apply(); state = state.copy(settings = state.settings.copy(theme = v, updatedAt = System.currentTimeMillis())); persist() }
-    fun setAutoCheck(v: Boolean) { autoCheck = v; prefs.edit().putBoolean("autoCheck", v).apply() }
+    fun applyLang(v: String) { lang = v; prefs.edit().putString("lang", v).apply() }
+    fun applyAccent(v: String) { accent = v; prefs.edit().putString("accent", v).apply() }
+    fun applyTheme(v: String) { theme = v; prefs.edit().putString("theme", v).apply(); state = state.copy(settings = state.settings.copy(theme = v, updatedAt = System.currentTimeMillis())); persist() }
+    fun applyAutoCheck(v: Boolean) { autoCheck = v; prefs.edit().putBoolean("autoCheck", v).apply() }
 
     fun replaceState(s: AppState) { state = s; persist() }
 
