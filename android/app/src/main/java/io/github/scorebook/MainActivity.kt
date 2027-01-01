@@ -387,7 +387,7 @@ fun ScorebookApp(repo: Repo) {
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             AnimatedContent(
-                targetState = route,
+                targetState = route to repo.stack.size,
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     val p = backProgress.value
                     val s = 1f - 0.05f * p
@@ -398,25 +398,29 @@ fun ScorebookApp(repo: Repo) {
                 },
                 transitionSpec = {
                     val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
-                    val enterSub = targetState in subRoutes && initialState !in subRoutes
-                    val exitSub = initialState in subRoutes && targetState !in subRoutes
-                    val enterDetail = targetState == "detail" && initialState !in subRoutes
-                    val exitDetail = initialState == "detail" && targetState !in subRoutes
+                    val fromSub = initialState.first in subRoutes
+                    val toSub = targetState.first in subRoutes
+                    val depthDelta = targetState.second - initialState.second
+                    val incoming = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))
+                    val incomingFromLeft = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(240))
+                    val incomingFade = fadeIn(tween(220, easing = FastOutSlowInEasing))
+                    val outgoingLeft = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(180))
+                    val outgoingRight = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180))
                     when {
-                        enterDetail -> (slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(300, easing = FastOutSlowInEasing))) togetherWith
-                            fadeOut(tween(160))
-                        exitDetail -> fadeIn(tween(200)) togetherWith
-                            (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(200)))
-                        enterSub -> (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))) togetherWith
-                            (fadeOut(tween(180)) + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.96f))
-                        exitSub -> (fadeIn(tween(260)) + scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
-                            (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180)))
+                        // Opening a sub-page (tab -> sub, or a deeper sub-page): slide in from the right, old page drifts left and fades.
+                        depthDelta > 0 && toSub -> incoming togetherWith outgoingLeft
+                        // Leaving sub-pages straight back to a tab: sub-page slides out to the right, tab only fades in.
+                        depthDelta < 0 && fromSub && !toSub -> incomingFade togetherWith outgoingRight
+                        // Going back inside sub-pages: current page slides out right, previous page eases back from the left.
+                        depthDelta < 0 && fromSub && toSub -> incomingFromLeft togetherWith outgoingRight
+                        // Tab-to-tab switch keeps the vertical fade/slide transition.
                         else -> (fadeIn(tween(320, easing = FastOutSlowInEasing)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 16 } + scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
                             (fadeOut(tween(150)) + slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 24 } + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.985f))
                     }
                 },
                 label = "page"
-            ) { r ->
+            ) { pageState ->
+                val r = pageState.first
                 val isSubPage = r in setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
                 CompositionLocalProvider(LocalEntryAnim provides !isSubPage) {
                 when (r) {
