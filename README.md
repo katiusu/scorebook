@@ -2,7 +2,7 @@
 
 Material 3 Expressive 风格的原生 Android 成绩记录应用，Kotlin + Jetpack Compose 实现（无 WebView/Web 技术）。
 
-- 包名 `io.github.scorebook`，版本 `1.3.0-dev.1`（versionCode 4），Apache-2.0。
+- 包名 `io.github.scorebook`，版本 `1.3.0-dev.2`（versionCode 4），Apache-2.0。
 - 功能：首页 / 记录 / 趋势 / 统计 / 我的；录入考试；科目与目标管理；设置（外观、语言、自动检查更新、关于）；备份（SAF 文件导入导出、剪贴板、旧版备份文本迁移）；GitHub 私有仓库同步（按 exam id 合并 + tombstone，冲突二选一，PAT 仅存本机）；更新检查（最新 Release，无 Release 时比较 main 最新提交与构建提交）。
 - 动画始终开启：页面切换、列表、数字、图表路径与主题变化均用 Compose 弹簧/缓动动画。
 - 只支持 Android 8.0+（minSdk 26）。
