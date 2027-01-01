@@ -401,10 +401,10 @@ fun ScorebookApp(repo: Repo) {
                     val enterDetail = targetState == "detail" && initialState !in subRoutes
                     val exitDetail = initialState == "detail" && targetState !in subRoutes
                     when {
-                        enterDetail -> slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 3 } togetherWith
+                        enterDetail -> (slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(300, easing = FastOutSlowInEasing))) togetherWith
                             fadeOut(tween(160))
                         exitDetail -> fadeIn(tween(200)) togetherWith
-                            slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 }
+                            (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(200)))
                         enterSub -> (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))) togetherWith
                             (fadeOut(tween(180)) + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.96f))
                         exitSub -> (fadeIn(tween(260)) + scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
@@ -1631,6 +1631,7 @@ fun UpdateBlock(repo: Repo) {
     val u = repo.update
     val info = u?.info
     val buildCommit = BuildConfig.GIT_COMMIT.take(7).ifEmpty { repo.t("本地构建", "local build") }
+    var notesExpanded by remember(info) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))) {
     Text(repo.t("当前版本 v", "Current version v") + APP_VERSION + " · " + repo.t("构建 ", "build ") + buildCommit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
@@ -1645,6 +1646,25 @@ fun UpdateBlock(repo: Repo) {
             val label = if (info.kind == "release") repo.t("发现新版本 v", "New version available: v") + info.version else repo.t("发现新提交 ", "New commit ") + info.shortCommit
             Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             if (info.title.isNotBlank()) Text(info.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (info.notes.isNotBlank()) {
+                val longNotes = info.notes.lines().size > 6 || info.notes.length > 260
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    info.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (notesExpanded) Int.MAX_VALUE else 6,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                if (longNotes) {
+                    TextButton(onClick = { notesExpanded = !notesExpanded }) {
+                        Text(if (notesExpanded) repo.t("收起", "Show less") else repo.t("展开全部", "Show all"))
+                    }
+                }
+            }
             TextButton(onClick = { openUrl(repo.ctx, info.url) }) { Text(repo.t("查看更新", "View update")) }
         }
         info != null -> Text(repo.t("已是最新版本", "You are on the latest version"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

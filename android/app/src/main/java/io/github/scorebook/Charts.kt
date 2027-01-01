@@ -58,6 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -673,6 +679,7 @@ fun ChartCard(
             SideEffect {
                 (view.parent as? DialogWindowProvider)?.window?.let { w ->
                     w.setDimAmount(0f)
+                    w.setWindowAnimations(0)
                     w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
                 }
             }
@@ -686,11 +693,34 @@ fun ChartCard(
                 }
             }
             val p = zoom.value
-            val uiAlpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = p))) {
+            val cardR = chartRect
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val cs = MaterialTheme.colorScheme
+                val fullWpx = with(density) { maxWidth.toPx() }
+                val fullHpx = with(density) { maxHeight.toPx() }
+                val panelL = cardR?.let { sLerpF(it.left, 0f, p) } ?: 0f
+                val panelT = cardR?.let { sLerpF(it.top, 0f, p) } ?: 0f
+                val panelW = cardR?.let { sLerpF(it.width, fullWpx, p) } ?: fullWpx
+                val panelH = cardR?.let { sLerpF(it.height, fullHpx, p) } ?: fullHpx
+                val panelColor = lerpColor(cs.surfaceContainerLow, cs.surface, p)
+                val panelRadius = with(density) { lerpDp(24.dp, 0.dp, p).toPx() }
+                Box(Modifier.fillMaxSize().drawBehind {
+                    drawRoundRect(
+                        color = panelColor,
+                        topLeft = Offset(panelL, panelT),
+                        size = Size(panelW, panelH),
+                        cornerRadius = CornerRadius(panelRadius, panelRadius)
+                    )
+                }) {}
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    if (p < 0.9995f) {
+                        clipRect(panelL, panelT, panelL + panelW, panelT + panelH) { this@drawWithContent.drawContent() }
+                    } else {
+                        drawContent()
+                    }
+                }) {
                 Column(
                     Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)
-                        .graphicsLayer { alpha = uiAlpha }
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -737,7 +767,7 @@ fun ChartCard(
                     SChartSummary(repo, median, mean, unit)
                     Spacer(Modifier.weight(1f))
                 }
-                val cardR = chartRect
+                }
                 val fullR = fullChartRect
                 if (p < 0.999f && cardR != null && fullR != null) {
                     val insetsPx = with(density) { 76.dp.toPx() }
