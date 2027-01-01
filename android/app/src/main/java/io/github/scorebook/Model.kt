@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.2"
+const val APP_VERSION = "1.4.0-dev.3"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -275,11 +275,19 @@ fun parseExamDraft(text: String, subjects: List<Subject>): Pair<ExamDraft?, Stri
     val rawDate = o.optString("date", "").trim()
     val typeRaw = o.optString("type", "").trim()
     val modeRaw = o.optString("mode", "full").trim().lowercase(Locale.ROOT)
+    val mode = if (modeRaw == "single") "single" else "full"
+    if (mode == "single") {
+        if (ranks.isNotEmpty()) return null to "单科模式只需填写单科排名（subjectRanks），请让 AI 按最新标准重新生成"
+        if (scores.size > 1 || subjectRanks.size > 1) return null to "单科模式只能包含一个科目，请让 AI 按最新标准重新生成"
+        if (subjectRanks.isNotEmpty() && !subjectRanks.containsKey(scores.keys.first())) {
+            return null to "单科模式的分数与排名必须是同一科目，请让 AI 按最新标准重新生成"
+        }
+    }
     return ExamDraft(
         name = o.optString("name", "").trim().ifEmpty { "考试" },
         date = if (rawDate.isEmpty()) today() else normalizeDate(rawDate),
         type = if (typeRaw in TYPES) typeRaw else "模考",
-        mode = if (modeRaw == "single") "single" else "full",
+        mode = mode,
         note = o.optString("note", ""),
         ranks = ranks,
         scores = scores,

@@ -1176,7 +1176,7 @@ fun MineScreen(
     deleteSubject?.let { s ->
         ConfirmDialog(
             title = repo.t("删除科目", "Delete subject"),
-            message = repo.t("确定删除「", "Delete \"") + s.name + repo.t("」？该科目的成绩也会从考试中移除。", "\"? Its scores will be removed from exams."),
+            message = repo.t("删除科目「", "Delete subject \"") + s.name + repo.t("」会从所有考试中移除该科的成绩与排名，并同步到云端；此操作不可恢复，确定删除？", "\": this removes its scores and ranks from all exams and syncs the removal to the cloud. This cannot be undone. Delete?"),
             confirmText = repo.t("删除", "Delete"), dismissText = repo.t("取消", "Cancel"), danger = true,
             onDismiss = { deleteSubject = null },
             onConfirm = { repo.deleteSubject(s.id); deleteSubject = null; repo.toast(repo.t("已删除科目", "Subject deleted")) }
@@ -1695,6 +1695,8 @@ fun EntryScreen(repo: Repo) {
     var gradeRank by remember(idKey) { mutableStateOf(existing?.ranks?.get("grade")?.toString() ?: "") }
     var note by remember(idKey) { mutableStateOf(existing?.note ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pendingMode by remember { mutableStateOf<Boolean?>(null) }
+    var pendingSubject by remember { mutableStateOf<String?>(null) }
     val scoreText = remember(idKey) {
         mutableStateMapOf<String, String>().apply {
             subjects.forEach { s -> existing?.scores?.get(s.id)?.let { this[s.id] = fmtNum(it) } }
@@ -1723,6 +1725,35 @@ fun EntryScreen(repo: Repo) {
         label = "entryTotal"
     )
 
+    fun hasEntered(): Boolean =
+        name.isNotBlank() || note.isNotBlank() ||
+            scoreText.values.any { it.isNotBlank() } ||
+            classRank.isNotBlank() || gradeRank.isNotBlank() ||
+            subjectRankText.values.any { it.isNotBlank() }
+
+    fun switchMode(toSingle: Boolean) {
+        single = toSingle
+        if (toSingle) {
+            // 单科不保存总分排名，也不保留科目选择。
+            classRank = ""
+            gradeRank = ""
+            subjects.forEach { s -> picked[s.id] = false }
+        } else {
+            subjects.forEach { s -> picked[s.id] = true }
+        }
+    }
+
+    fun switchSubject(newId: String) {
+        subjects.forEach { s ->
+            picked[s.id] = (s.id == newId)
+            if (s.id != newId) {
+                scoreText.remove(s.id)
+                subjectRankText.remove(s.id + ":c")
+                subjectRankText.remove(s.id + ":g")
+            }
+        }
+    }
+
     fun applyDraft(draft: ExamDraft) {
         if (draft.name.isNotBlank()) name = draft.name
         date = draft.date
@@ -1738,8 +1769,8 @@ fun EntryScreen(repo: Repo) {
             m["class"]?.let { subjectRankText[k + ":c"] = it.toString() }
             m["grade"]?.let { subjectRankText[k + ":g"] = it.toString() }
         }
-        draft.ranks["class"]?.let { classRank = it.toString() }
-        draft.ranks["grade"]?.let { gradeRank = it.toString() }
+        classRank = draft.ranks["class"]?.toString() ?: ""
+        gradeRank = draft.ranks["grade"]?.toString() ?: ""
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -1772,8 +1803,10 @@ fun EntryScreen(repo: Repo) {
                 Text(repo.t("模式", "Mode"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
                 PillSeg(listOf(repo.t("全科", "All subjects"), repo.t("单科", "Single subject")), if (single) 1 else 0) { sel ->
-                    if (sel == 1 && existing == null) subjects.forEach { s -> picked[s.id] = false }
-                    single = sel == 1
+                    val toSingle = sel == 1
+                    if (toSingle != single) {
+                        if (hasEntered()) pendingMode = toSingle else switchMode(toSingle)
+                    }
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -1782,13 +1815,19 @@ fun EntryScreen(repo: Repo) {
                 exit = shrinkVertically(tween(240, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    subjects.forEach { s -> Chip(s.name, picked[s.id] == true) { picked[s.id] = !(picked[s.id] ?: true) } }
+                    subjects.forEach { s ->
+                        Chip(s.name, picked[s.id] == true) {
+                            if (picked[s.id] != true) {
+                                if (hasEntered()) pendingSubject = s.id else switchSubject(s.id)
+                            }
+                        }
+                    }
                 }
             }
             SBCard {
                 Text(repo.t("分数", "Scores"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
-                if (shownSubjects.isEmpty()) Text(repo.t("请先选择科目", "Select a subject first"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (shownSubjects.isEmpty()) Text(repo.t("请选择一个科目", "Select one subject"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 shownSubjects.forEachIndexed { idx, s ->
                     AppearIn(idx) {
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -1811,9 +1850,15 @@ fun EntryScreen(repo: Repo) {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SBField(classRank, { classRank = it.filter { c -> c.isDigit() } }, repo.t("班排", "Class rank"), Modifier.weight(1f), numeric = true)
-                SBField(gradeRank, { gradeRank = it.filter { c -> c.isDigit() } }, repo.t("年排", "Grade rank"), Modifier.weight(1f), numeric = true)
+            AnimatedVisibility(
+                visible = !single,
+                enter = expandVertically(tween(300, easing = FastOutSlowInEasing)) + fadeIn(tween(240)),
+                exit = shrinkVertically(tween(240, easing = FastOutSlowInEasing)) + fadeOut(tween(160))
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SBField(classRank, { classRank = it.filter { c -> c.isDigit() } }, repo.t("总分班排", "Total class rank"), Modifier.weight(1f), numeric = true)
+                    SBField(gradeRank, { gradeRank = it.filter { c -> c.isDigit() } }, repo.t("总分年排", "Total grade rank"), Modifier.weight(1f), numeric = true)
+                }
             }
             SBField(note, { note = it }, repo.t("备注", "Note"), Modifier.fillMaxWidth(), singleLine = false, maxLines = 3)
             SBCard {
@@ -1833,11 +1878,14 @@ fun EntryScreen(repo: Repo) {
                     when {
                         name.isBlank() -> repo.toast(repo.t("请填写考试名称", "Enter an exam name"))
                         !Regex("^\\d{8}$").matches(saveDate) -> repo.toast(repo.t("请填写正确的日期（yyyymmdd）", "Enter a valid date (yyyymmdd)"))
+                        single && shownSubjects.isEmpty() -> repo.toast(repo.t("请选择一个科目", "Select one subject"))
                         map.isEmpty() -> repo.toast(repo.t("请至少填写一科分数", "Enter at least one score"))
                         else -> {
                             val ranks = mutableMapOf<String, Int>()
-                            classRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["class"] = it }
-                            gradeRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["grade"] = it }
+                            if (!single) {
+                                classRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["class"] = it }
+                                gradeRank.trim().toIntOrNull()?.takeIf { it > 0 }?.let { ranks["grade"] = it }
+                            }
                             val subjectRanks = mutableMapOf<String, Map<String, Int>>()
                             shownSubjects.forEach { s ->
                                 val sr = mutableMapOf<String, Int>()
@@ -1890,6 +1938,32 @@ fun EntryScreen(repo: Repo) {
             date = picked
             showPicker = false
         }
+    }
+    pendingMode?.let { toSingle ->
+        ConfirmDialog(
+            title = repo.t("切换模式", "Switch mode"),
+            message = if (toSingle) repo.t("切换为单科会清空已填写的总分排名和科目选择，确定切换？", "Switching to single subject will clear the total ranks and subject selection. Switch?")
+            else repo.t("切换为全科会恢复显示所有科目，确定切换？", "Switching to all subjects will show every subject. Switch?"),
+            confirmText = repo.t("切换", "Switch"), dismissText = repo.t("取消", "Cancel"),
+            onDismiss = { pendingMode = null },
+            onConfirm = {
+                switchMode(toSingle)
+                pendingMode = null
+            }
+        )
+    }
+    pendingSubject?.let { sid ->
+        val targetName = subjects.firstOrNull { it.id == sid }?.name ?: ""
+        ConfirmDialog(
+            title = repo.t("切换科目", "Switch subject"),
+            message = repo.t("切换科目会清空当前已选科目的分数与排名，确定切换到「", "Switching clears the current subject's scores and ranks. Switch to \"") + targetName + repo.t("」？", "\"?"),
+            confirmText = repo.t("切换", "Switch"), dismissText = repo.t("取消", "Cancel"),
+            onDismiss = { pendingSubject = null },
+            onConfirm = {
+                switchSubject(sid)
+                pendingSubject = null
+            }
+        )
     }
     if (confirmDelete && existing != null) {
         ConfirmDialog(
@@ -1993,7 +2067,7 @@ fun AiFillPage(
                 }
                 AppearIn(2) {
                     Text(
-                        repo.t("小提示：只需复制 AI 返回的 JSON 对象（{...}）；排名已区分总分/单科、班级/年级。", "Tip: only copy the JSON object ({...}) the AI returns; total and subject ranks, class and grade are separated."),
+                        repo.t("小提示：只需复制 AI 返回的 JSON 对象（{...}）；单科只写该科的单科排名（subjectRanks），不写总分排名（ranks）。", "Tip: copy only the JSON object ({...}). Single-subject records put its rank in subjectRanks only, never in ranks."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2022,27 +2096,36 @@ private fun buildAiPrompt(subjects: List<Subject>): String {
     val names = if (subjects.isEmpty()) "语文、数学、英语" else subjects.joinToString("、") { it.name }
     return """你是一个成绩整理助手，负责把学生口语描述的考试成绩整理成「成绩本」App 的标准 JSON。
 
+【单科与全科】
+- 全科（"mode":"full"）：涉及两个及以上科目时必须用全科。ranks 放总分排名，scores 放各科分数，subjectRanks 放各科的单科排名。
+- 单科（"mode":"single"）：只记录一个科目时才能用单科。scores 和 subjectRanks 都只能包含这一个科目；只填该科目的单科排名 subjectRanks.<科目>（class 班排 / grade 年排），不要输出总分排名 ranks（省略或留空 {}）。
+- 口语说的是单科，但信息里有多个科目时，必须自己改用 "full"，并在 JSON 之后另起一行简短通知用户「已按全科处理」。
+
 【格式要求】
 1. 信息不完整时先一次性追问缺少的内容，等用户回答齐全后再输出。
-2. 只输出一个 JSON 对象：不要解释，不要 Markdown 代码块，不要输出 total 等多余字段。
+2. 正常情况下只输出一个 JSON 对象：不要解释，不要 Markdown 代码块，不要输出 total 等多余字段。只有「单科改全科」时，才在 JSON 后加一行通知。
 3. 必须核对以下信息是否齐全：
    - 考试名称 name
    - 日期 date，必须是 8 位数字 yyyymmdd（如 2027 年 1 月 5 日 → 20270105）
    - 类型 type，只能是：模考、月考、期中、期末、周测、小测、其他
-   - 模式 mode：全科填 "full"，只记录部分科目填 "single"
+   - 模式 mode："full"（全科）或 "single"（单科）
    - 各科分数 scores
-   - 总分排名 ranks（班级 class / 年级 grade，没提到就不填）
-   - 每科单科排名 subjectRanks（班级 class / 年级 grade，没提到就不填）
+   - 总分排名 ranks（班级 class / 年级 grade，仅全科，没提到就不填）
+   - 单科排名 subjectRanks（每科班级 class / 年级 grade；单科只填该科，没提到就不填）
 4. 排名规则（非常重要）：
-   - 总分排名只能放在 ranks；单科排名只能放在对应科目的 subjectRanks.科目名，禁止混放。
+   - 总分排名只能放在 ranks（仅全科）；单科排名只能放在对应科目的 subjectRanks.科目名，禁止混放。
+   - 单科时口语提到的排名就是该科的 subjectRanks，绝对不要写进 ranks。
    - 口语只说「排名」而没有说明是班级还是年级、是总分还是单科时，必须追问，不能猜。
    - 提到过的排名一个都不能漏，也不许编造没提到的排名。
-5. 可用科目只有：【可用科目】。scores 与 subjectRanks 的键必须是这些科目名之一。
-6. 口语同义：班排/班名次/班级排名 → class；年排/年级名次/校排名 → grade；总分排名 → ranks；某科排名 → subjectRanks.该科。中文数字要换成阿拉伯数字（一百二十 → 120，第五名 → 5）。
-7. 字段：name（考试名称）、date（yyyymmdd）、type（考试类型）、mode（"full" 或 "single"）、note（备注，可空）、ranks（总分排名）、scores（各科分数）、subjectRanks（各科单科排名）。
+5. 可用科目只有：【可用科目】。scores 与 subjectRanks 的键必须是这些科目名之一，不得编造科目。
+6. 口语同义：班排/班名次/班级排名 → class；年排/年级名次/校排名 → grade；总分排名 → ranks（仅全科）；某科排名 → subjectRanks.该科。中文数字要换成阿拉伯数字（一百二十 → 120，第五名 → 5）。
+7. 字段：name（考试名称）、date（yyyymmdd）、type（考试类型）、mode（"full" 或 "single"）、note（备注，可空）、ranks（总分排名，仅全科）、scores（各科分数）、subjectRanks（各科单科排名）。
 
 【示例】
+全科：
 {"name":"第一次月考","date":20270105,"type":"月考","mode":"full","note":"","ranks":{"class":8,"grade":60},"scores":{"语文":110,"数学":125,"英语":98},"subjectRanks":{"语文":{"class":12,"grade":90},"数学":{"class":4,"grade":30}}}
+单科（不写 ranks）：
+{"name":"数学周测","date":20270108,"type":"周测","mode":"single","note":"","scores":{"数学":128},"subjectRanks":{"数学":{"class":3,"grade":18}}}
 
 现在，把下面这段口语翻译成刚才的 JSON 格式（如果信息不够，先追问）：
 口语内容：""".replace("【可用科目】", names)
