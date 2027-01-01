@@ -366,14 +366,14 @@ fun ScorebookApp(repo: Repo) {
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = slideInVertically(spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
                 exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140))
             ) { BottomBar(repo) }
         },
         floatingActionButton = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f) + fadeIn(tween(200)),
+                enter = fadeIn(tween(200, easing = FastOutSlowInEasing)),
                 exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
             ) {
                 FloatingActionButton(
@@ -421,8 +421,7 @@ fun ScorebookApp(repo: Repo) {
                 label = "page"
             ) { pageState ->
                 val r = pageState.first
-                val isSubPage = r in setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
-                CompositionLocalProvider(LocalEntryAnim provides !isSubPage) {
+                CompositionLocalProvider(LocalEntryAnim provides false) {
                 when (r) {
                     "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.rootSub("entry") }, onDetail = { id -> repo.detailId = id; repo.rootSub("detail") })
                     "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.rootSub("detail") }
@@ -479,7 +478,7 @@ fun ScorebookApp(repo: Repo) {
 
 // ---------- shared components ----------
 
-// Sub-pages slide in from the right; they must not stack a second bottom-up entrance on top.
+// Bottom-up entrance is disabled globally: page transitions are the only entrance animation, so cards and lists never replay a second upward fade when a tab is rebuilt.
 val LocalEntryAnim = staticCompositionLocalOf { true }
 
 @Composable
