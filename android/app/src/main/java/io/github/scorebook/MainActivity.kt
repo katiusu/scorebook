@@ -398,7 +398,13 @@ fun ScorebookApp(repo: Repo) {
                     val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
                     val enterSub = targetState in subRoutes && initialState !in subRoutes
                     val exitSub = initialState in subRoutes && targetState !in subRoutes
+                    val enterDetail = targetState == "detail" && initialState !in subRoutes
+                    val exitDetail = initialState == "detail" && targetState !in subRoutes
                     when {
+                        enterDetail -> slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 3 } togetherWith
+                            fadeOut(tween(160))
+                        exitDetail -> fadeIn(tween(200)) togetherWith
+                            slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 }
                         enterSub -> (slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))) togetherWith
                             (fadeOut(tween(180)) + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.96f))
                         exitSub -> (fadeIn(tween(260)) + scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
@@ -557,9 +563,9 @@ fun SubHead(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-fun SBCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+fun SBCard(modifier: Modifier = Modifier, animate: Boolean = true, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(!animate) }
+    LaunchedEffect(animate) { if (animate) shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "cardA")
     val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "cardY")
     Card(
@@ -1050,7 +1056,7 @@ fun DetailScreen(repo: Repo, onEdit: (String) -> Unit) {
                     animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessVeryLow),
                     label = "detailTotal"
                 )
-                SBCard {
+                SBCard(animate = false) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(exam.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -1109,7 +1115,7 @@ fun DetailScreen(repo: Repo, onEdit: (String) -> Unit) {
                 }
                 val hasRanks = (!partial && exam.ranks.isNotEmpty()) || exam.subjectRanks.isNotEmpty()
                 if (hasRanks) {
-                    SBCard {
+                    SBCard(animate = false) {
                         Text(repo.t("排名", "Ranks"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         if (!partial && exam.ranks.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
