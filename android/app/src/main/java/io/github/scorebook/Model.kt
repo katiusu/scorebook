@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.1"
+const val APP_VERSION = "1.4.0-dev.2"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -197,11 +197,11 @@ data class ExamDraft(
 // scores / subjectRanks 的键按科目 id 或 name（trim、忽略大小写）解析，结果统一用科目 id 作键。
 fun parseExamDraft(text: String, subjects: List<Subject>): Pair<ExamDraft?, String?> {
     var raw = text.trim()
-    if (raw.startsWith("```")) {
-        raw = raw.substringAfter("\n", "").trimEnd()
-        if (raw.endsWith("```")) raw = raw.removeSuffix("```").trimEnd()
-    }
     if (raw.isEmpty()) return null to "剪贴板内容为空"
+    // 容忍 AI 输出里的 Markdown 代码围栏或前后解释：只取第一个 { 到最后一个 } 之间的部分。
+    val braceStart = raw.indexOf('{')
+    val braceEnd = raw.lastIndexOf('}')
+    if (braceStart >= 0 && braceEnd > braceStart) raw = raw.substring(braceStart, braceEnd + 1)
     val any = try {
         JSONTokener(raw).nextValue()
     } catch (e: Exception) {

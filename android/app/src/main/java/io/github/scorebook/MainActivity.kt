@@ -80,6 +80,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -1684,7 +1685,7 @@ fun EntryScreen(repo: Repo) {
     val existing = repo.editingId?.let { id -> repo.state.exams.firstOrNull { it.id == id } }
     val idKey = existing?.id
     val subjects = repo.state.subjects
-    val clipboard = LocalClipboardManager.current
+    var aiOpen by remember { mutableStateOf(false) }
     var name by remember(idKey) { mutableStateOf(existing?.name ?: "") }
     var date by remember(idKey) { mutableStateOf(normalizeDate(existing?.date ?: today())) }
     var showPicker by remember { mutableStateOf(false) }
@@ -1722,34 +1723,30 @@ fun EntryScreen(repo: Repo) {
         label = "entryTotal"
     )
 
+    fun applyDraft(draft: ExamDraft) {
+        if (draft.name.isNotBlank()) name = draft.name
+        date = draft.date
+        if (draft.type in TYPES) type = draft.type
+        note = draft.note
+        val asSingle = draft.mode == "single"
+        single = asSingle
+        subjects.forEach { s -> picked[s.id] = if (asSingle) draft.scores.containsKey(s.id) else true }
+        scoreText.clear()
+        draft.scores.forEach { (k, v) -> scoreText[k] = fmtNum(v) }
+        subjectRankText.clear()
+        draft.subjectRanks.forEach { (k, m) ->
+            m["class"]?.let { subjectRankText[k + ":c"] = it.toString() }
+            m["grade"]?.let { subjectRankText[k + ":g"] = it.toString() }
+        }
+        draft.ranks["class"]?.let { classRank = it.toString() }
+        draft.ranks["grade"]?.let { gradeRank = it.toString() }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
         SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) { repo.sub = null }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SBButton(repo.t("从剪贴板导入 JSON", "Import JSON from clipboard"), {
-                val text = clipboard.getText()?.text ?: ""
-                val (draft, err) = parseExamDraft(text, subjects)
-                if (draft == null) {
-                    repo.toast(err ?: repo.t("JSON 格式不正确", "Invalid JSON"))
-                } else {
-                    if (draft.name.isNotBlank()) name = draft.name
-                    date = draft.date
-                    if (draft.type in TYPES) type = draft.type
-                    note = draft.note
-                    val asSingle = if (draft.mode == "single") true else false
-                    single = asSingle
-                    subjects.forEach { s -> picked[s.id] = if (asSingle) draft.scores.containsKey(s.id) else true }
-                    scoreText.clear()
-                    draft.scores.forEach { (k, v) -> scoreText[k] = fmtNum(v) }
-                    subjectRankText.clear()
-                    draft.subjectRanks.forEach { (k, m) ->
-                        m["class"]?.let { subjectRankText[k + ":c"] = it.toString() }
-                        m["grade"]?.let { subjectRankText[k + ":g"] = it.toString() }
-                    }
-                    draft.ranks["class"]?.let { classRank = it.toString() }
-                    draft.ranks["grade"]?.let { gradeRank = it.toString() }
-                    repo.toast(repo.t("已导入，请检查后保存", "Imported; review and save"))
-                }
-            }, Modifier.fillMaxWidth(), primary = false, icon = Icons.Rounded.ContentPaste)
+            SBButton(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI"), { aiOpen = true }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.AutoAwesome)
             SBField(name, { name = it }, repo.t("考试名称", "Exam name"), Modifier.fillMaxWidth(), placeholder = repo.t("如：高三第一次月考", "e.g. Senior 3 first monthly exam"))
             SBField(
                 date,
@@ -1876,6 +1873,18 @@ fun EntryScreen(repo: Repo) {
             }
         }
     }
+    AnimatedVisibility(
+        visible = aiOpen,
+        enter = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(240)),
+        exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(160))
+    ) {
+        AiFillPage(repo, subjects, { aiOpen = false }) { draft ->
+            applyDraft(draft)
+            aiOpen = false
+            repo.toast(repo.t("已导入，请检查后保存", "Imported; review and save"))
+        }
+    }
+    }
     if (showPicker) {
         ExamDatePicker(repo, date) { picked ->
             date = picked
@@ -1897,6 +1906,146 @@ fun EntryScreen(repo: Repo) {
             }
         )
     }
+}
+
+@Composable
+fun AiFillPage(
+    repo: Repo,
+    subjects: List<Subject>,
+    onClose: () -> Unit,
+    onImport: (ExamDraft) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val prompt = remember(subjects) { buildAiPrompt(subjects) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+    BackHandler { onClose() }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+            SubHead(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI")) { onClose() }
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppearIn(0) {
+                    SBCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                repo.t("三步填好成绩", "Fill scores in three steps"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            repo.t(
+                                "1. 点下面的「复制提示词」，复制到任意 AI 聊天 App。\n2. 粘贴提示词，用语音说出这次考试的成绩；信息不够时 AI 会先追问，回答完它再输出 JSON。\n3. 复制 AI 返回的 JSON，回到这里点「从剪贴板导入 JSON」，自动回填到录入页。",
+                                "1. Tap \"Copy prompt\" below and paste it into any AI chat app.\n2. Paste the prompt and dictate this exam by voice; the AI asks first if anything is missing, then outputs JSON.\n3. Copy the JSON the AI returns, come back and tap \"Import JSON from clipboard\" to fill the form."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                AppearIn(1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SBButton(
+                            if (copied) repo.t("已复制提示词", "Prompt copied") else repo.t("复制提示词", "Copy prompt"),
+                            {
+                                clipboard.setText(AnnotatedString(prompt))
+                                copied = true
+                                repo.toast(repo.t("提示词已复制，去 AI App 粘贴吧", "Prompt copied; paste it in an AI app"))
+                            },
+                            Modifier.fillMaxWidth().animateContentSize(),
+                            primary = true,
+                            icon = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy
+                        )
+                        SBButton(
+                            repo.t("从剪贴板导入 JSON", "Import JSON from clipboard"),
+                            {
+                                val (draft, err) = parseExamDraft(clipboard.getText()?.text ?: "", subjects)
+                                if (draft == null) {
+                                    repo.toast(err ?: repo.t("JSON 格式不正确", "Invalid JSON"))
+                                } else {
+                                    onImport(draft)
+                                }
+                            },
+                            Modifier.fillMaxWidth(),
+                            primary = false,
+                            icon = Icons.Rounded.ContentPaste
+                        )
+                    }
+                }
+                AnimatedVisibility(
+                    visible = copied,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(260)),
+                    exit = fadeOut(tween(160)) + shrinkVertically(tween(200))
+                ) {
+                    Text(
+                        repo.t("已复制。接下来：粘贴到 AI App → 语音说出成绩 → 把返回的 JSON 复制回来导入。", "Copied. Next: paste into an AI app, dictate scores, then copy the returned JSON back here."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                AppearIn(2) {
+                    Text(
+                        repo.t("小提示：只需复制 AI 返回的 JSON 对象（{...}）；排名已区分总分/单科、班级/年级。", "Tip: only copy the JSON object ({...}) the AI returns; total and subject ranks, class and grade are separated."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AppearIn(3) {
+                    SBCard {
+                        Text(
+                            repo.t("提示词（已自动带入当前科目）", "Prompt (current subjects included)"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            prompt,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildAiPrompt(subjects: List<Subject>): String {
+    val names = if (subjects.isEmpty()) "语文、数学、英语" else subjects.joinToString("、") { it.name }
+    return """你是一个成绩整理助手，负责把学生口语描述的考试成绩整理成「成绩本」App 的标准 JSON。
+
+【格式要求】
+1. 信息不完整时先一次性追问缺少的内容，等用户回答齐全后再输出。
+2. 只输出一个 JSON 对象：不要解释，不要 Markdown 代码块，不要输出 total 等多余字段。
+3. 必须核对以下信息是否齐全：
+   - 考试名称 name
+   - 日期 date，必须是 8 位数字 yyyymmdd（如 2027 年 1 月 5 日 → 20270105）
+   - 类型 type，只能是：模考、月考、期中、期末、周测、小测、其他
+   - 模式 mode：全科填 "full"，只记录部分科目填 "single"
+   - 各科分数 scores
+   - 总分排名 ranks（班级 class / 年级 grade，没提到就不填）
+   - 每科单科排名 subjectRanks（班级 class / 年级 grade，没提到就不填）
+4. 排名规则（非常重要）：
+   - 总分排名只能放在 ranks；单科排名只能放在对应科目的 subjectRanks.科目名，禁止混放。
+   - 口语只说「排名」而没有说明是班级还是年级、是总分还是单科时，必须追问，不能猜。
+   - 提到过的排名一个都不能漏，也不许编造没提到的排名。
+5. 可用科目只有：【可用科目】。scores 与 subjectRanks 的键必须是这些科目名之一。
+6. 口语同义：班排/班名次/班级排名 → class；年排/年级名次/校排名 → grade；总分排名 → ranks；某科排名 → subjectRanks.该科。中文数字要换成阿拉伯数字（一百二十 → 120，第五名 → 5）。
+7. 字段：name（考试名称）、date（yyyymmdd）、type（考试类型）、mode（"full" 或 "single"）、note（备注，可空）、ranks（总分排名）、scores（各科分数）、subjectRanks（各科单科排名）。
+
+【示例】
+{"name":"第一次月考","date":20270105,"type":"月考","mode":"full","note":"","ranks":{"class":8,"grade":60},"scores":{"语文":110,"数学":125,"英语":98},"subjectRanks":{"语文":{"class":12,"grade":90},"数学":{"class":4,"grade":30}}}
+
+现在，把下面这段口语翻译成刚才的 JSON 格式（如果信息不够，先追问）：
+口语内容：""".replace("【可用科目】", names)
 }
 
 private fun parseDateMillis(ymd: String): Long? {
