@@ -108,18 +108,13 @@ import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -128,13 +123,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberDatePickerState
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiuixFloatingActionButton
+import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
+import top.yukonga.miuix.kmp.basic.NumberPicker as MiuixNumberPicker
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog as MiuixOverlayDialog
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -187,9 +189,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.TimeZone
 
-private data class AccentSpec(val lp: Long, val lc: Long, val loc: Long, val dp: Long, val dc: Long, val doc: Long)
+internal data class AccentSpec(val lp: Long, val lc: Long, val loc: Long, val dp: Long, val dc: Long, val doc: Long)
 
-private val ACCENT_SPECS: Map<String, AccentSpec> = mapOf(
+internal val ACCENT_SPECS: Map<String, AccentSpec> = mapOf(
     "purple" to AccentSpec(0xFF6750A4, 0xFFEADDFF, 0xFF21005D, 0xFFD0BCFF, 0xFF4F378B, 0xFFEADDFF),
     "blue" to AccentSpec(0xFF415F91, 0xFFD3E3FD, 0xFF001B3F, 0xFFA9C7FF, 0xFF284777, 0xFFD3E3FD),
     "green" to AccentSpec(0xFF3F6B4F, 0xFFB0F1C2, 0xFF00210E, 0xFF95D5A8, 0xFF274F35, 0xFFB0F1C2),
@@ -199,7 +201,7 @@ private val ACCENT_SPECS: Map<String, AccentSpec> = mapOf(
 
 private fun accentPreview(a: String): Long = ACCENT_SPECS[a]?.lp ?: 0xFF6750A4
 
-private fun schemeFor(accent: String, dark: Boolean) = run {
+internal fun schemeFor(accent: String, dark: Boolean) = run {
     val s = ACCENT_SPECS[accent] ?: ACCENT_SPECS["purple"]!!
     if (dark) darkColorScheme(
         primary = Color(s.dp), onPrimary = Color(0xFF381E72), primaryContainer = Color(s.dc), onPrimaryContainer = Color(s.doc),
@@ -242,11 +244,31 @@ fun ScorebookTheme(repo: Repo, content: @Composable () -> Unit) {
             if (android.os.Build.VERSION.SDK_INT >= 29) act.window.isNavigationBarContrastEnforced = false
         }
     }
-    MaterialTheme(
-        colorScheme = schemeFor(repo.accent, dark),
-        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(28.dp)),
-        content = content
-    )
+    val style = uiStyleOf(repo.uiStyle)
+    val scheme = sbColorScheme(repo.accent, dark, style)
+    val miuixColors = remember(repo.accent, dark, style) {
+        if (style == UiStyle.Miuix) miuixColorsFrom(repo.accent, dark) else null
+    }
+    CompositionLocalProvider(LocalUiStyle provides style) {
+        MaterialTheme(
+            colorScheme = scheme,
+            shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(28.dp))
+        ) {
+            if (miuixColors != null) {
+                MiuixTheme(colors = miuixColors) {
+                    CompositionLocalProvider(
+                        androidx.compose.material3.LocalContentColor provides scheme.onBackground,
+                        MiuixLocalContentColor provides miuixColors.onBackground
+                    ) { content() }
+                }
+            } else {
+                CompositionLocalProvider(
+                    androidx.compose.material3.LocalContentColor provides scheme.onBackground,
+                    MiuixLocalContentColor provides scheme.onBackground
+                ) { content() }
+            }
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -340,7 +362,7 @@ fun ScorebookApp(repo: Repo) {
 
     val showBar = repo.sub == null
     val route = repo.sub ?: repo.tab
-    Scaffold(
+    RootScaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             AnimatedVisibility(
@@ -355,12 +377,23 @@ fun ScorebookApp(repo: Repo) {
                 enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f) + fadeIn(tween(200)),
                 exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
             ) {
-                FloatingActionButton(
-                    onClick = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = RoundedCornerShape(18.dp)
-                ) { Icon(Icons.Rounded.Add, contentDescription = repo.t("记一次考试", "Add exam")) }
+                if (LocalUiStyle.current == UiStyle.Miuix) {
+                    MiuixFloatingActionButton(
+                        onClick = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        CompositionLocalProvider(MiuixLocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
+                            Icon(Icons.Rounded.Add, contentDescription = repo.t("记一次考试", "Add exam"))
+                        }
+                    }
+                } else {
+                    FloatingActionButton(
+                        onClick = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        shape = RoundedCornerShape(18.dp)
+                    ) { Icon(Icons.Rounded.Add, contentDescription = repo.t("记一次考试", "Add exam")) }
+                }
             }
         }
     ) { pad ->
@@ -433,10 +466,9 @@ fun ScorebookApp(repo: Repo) {
                 }
             }
         }
+        if (importDialog) PasteImportDialog(repo) { importDialog = false }
+        ConflictDialog(repo)
     }
-
-    if (importDialog) PasteImportDialog(repo) { importDialog = false }
-    ConflictDialog(repo)
 }
 
 // ---------- shared components ----------
@@ -471,6 +503,21 @@ fun BottomBar(repo: Repo) {
     )
     val count = tabs.size
     val selectedIdx = tabs.indexOfFirst { it.first == repo.tab }.let { if (it < 0) 0 else it }
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
+            MiuixNavigationBar(color = MaterialTheme.colorScheme.surface, showDivider = true, defaultWindowInsetsPadding = false) {
+                tabs.forEach { (id, label, icon) ->
+                    MiuixNavigationBarItem(
+                        selected = repo.tab == id,
+                        onClick = { repo.tab = id; repo.sub = null; repo.entryFromDetail = false },
+                        icon = icon,
+                        label = label
+                    )
+                }
+            }
+        }
+        return
+    }
     BoxWithConstraints(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding()
     ) {
@@ -547,12 +594,19 @@ fun SBCard(modifier: Modifier = Modifier, animate: Boolean = true, content: @Com
     LaunchedEffect(entryAnim) { if (entryAnim) shown = true }
     val a by animateFloatAsState(if (shown) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "cardA")
     val dy by animateFloatAsState(if (shown) 0f else 24f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), label = "cardY")
-    Card(
-        modifier = modifier.fillMaxWidth().graphicsLayer { alpha = a; translationY = dy * density },
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(Modifier.padding(16.dp)) { content() }
+    val cardMod = modifier.fillMaxWidth().graphicsLayer { alpha = a; translationY = dy * density }
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        MiuixCard(modifier = cardMod) {
+            Column(Modifier.padding(16.dp)) { content() }
+        }
+    } else {
+        Card(
+            modifier = cardMod,
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(Modifier.padding(16.dp)) { content() }
+        }
     }
 }
 
@@ -566,6 +620,28 @@ fun SBButton(
     danger: Boolean = false,
     icon: ImageVector? = null
 ) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        val cs = MiuixTheme.colorScheme
+        MiuixButton(
+            onClick = onClick,
+            modifier = modifier.height(48.dp),
+            enabled = enabled,
+            cornerRadius = 16.dp,
+            colors = if (primary) MiuixButtonDefaults.buttonColorsPrimary()
+            else MiuixButtonDefaults.buttonColors(
+                color = if (danger) cs.errorContainer else cs.secondaryVariant,
+                contentColor = if (danger) cs.error else cs.primary
+            ),
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
     if (primary) {
         Button(onClick = onClick, modifier = modifier.height(48.dp), enabled = enabled, shape = RoundedCornerShape(24.dp)) {
             if (icon != null) {
@@ -602,6 +678,31 @@ fun SBField(
     trailing: (@Composable () -> Unit)? = null
 ) {
     var hide by remember { mutableStateOf(true) }
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        MiuixTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            label = label,
+            useLabelAsPlaceholder = true,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            keyboardOptions = if (numeric) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+            visualTransformation = if (password && hide) PasswordVisualTransformation() else VisualTransformation.None,
+            trailingIcon = when {
+                password -> {
+                    {
+                        IconButton(onClick = { hide = !hide }) {
+                            Icon(if (hide) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = null)
+                        }
+                    }
+                }
+                trailing != null -> trailing
+                else -> null
+            }
+        )
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -1233,6 +1334,16 @@ fun RankScreen(repo: Repo, subjectId: String?) {
 
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        MiuixCard(modifier = modifier) {
+            Column(Modifier.padding(14.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        return
+    }
     Card(modifier = modifier, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(14.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1645,6 +1756,13 @@ fun SettingsScreen(repo: Repo) {
                         }
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                Text(repo.t("界面风格", "Interface style"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                PillSeg(
+                    listOf(repo.t("Material 3", "Material 3"), repo.t("MiuiX", "MiuiX")),
+                    if (repo.uiStyle == "miuix") 1 else 0
+                ) { idx -> repo.applyUiStyle(if (idx == 1) "miuix" else "material") }
             }
             Spacer(Modifier.height(12.dp))
             SBCard {
@@ -1828,19 +1946,19 @@ fun AboutScreen(repo: Repo) {
                     }
                     Spacer(Modifier.height(4.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openUrl(repo.ctx, "https://github.com/ZhengERen") }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openUrl(repo.ctx, "https://github.com/Epsilune") }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.avatar_zhengeren),
+                            painter = painterResource(R.drawable.avatar_epsilune),
                             contentDescription = repo.t("贡献者头像", "Contributor avatar"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(44.dp).clip(CircleShape)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(repo.t("正e人", "正e人"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("@ZhengERen", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Epsilune", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text("@Epsilune", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
@@ -2469,6 +2587,62 @@ private fun formatDateMillis(millis: Long): String {
 
 @Composable
 fun ExamDatePicker(repo: Repo, initialYmd: String, onPick: (String) -> Unit) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        val parsed = initialYmd.trim()
+        val y0 = parsed.take(4).toIntOrNull() ?: 2025
+        val m0 = parsed.drop(4).take(2).toIntOrNull()?.coerceIn(1, 12) ?: 1
+        val d0 = parsed.drop(6).take(2).toIntOrNull() ?: 1
+        var year by remember { mutableIntStateOf(y0) }
+        var month by remember { mutableIntStateOf(m0) }
+        var day by remember { mutableIntStateOf(d0.coerceAtLeast(1)) }
+        val maxDay = remember(year, month) { java.time.YearMonth.of(year, month).lengthOfMonth() }
+        val shownDay = day.coerceAtMost(maxDay)
+        MiuixOverlayDialog(
+            show = true,
+            title = repo.t("选择考试日期", "Pick exam date"),
+            onDismissRequest = { onPick(initialYmd) }
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    MiuixNumberPicker(
+                        value = year,
+                        onValueChange = { year = it },
+                        modifier = Modifier.weight(1f),
+                        range = 1990..2100,
+                        label = { it.toString() },
+                        visibleItemCount = 3
+                    )
+                    MiuixNumberPicker(
+                        value = month,
+                        onValueChange = { month = it },
+                        modifier = Modifier.weight(1f),
+                        range = 1..12,
+                        label = { it.toString() },
+                        visibleItemCount = 3
+                    )
+                    MiuixNumberPicker(
+                        value = shownDay,
+                        onValueChange = { day = it },
+                        modifier = Modifier.weight(1f),
+                        range = 1..maxDay,
+                        label = { it.toString() },
+                        visibleItemCount = 3
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { onPick(initialYmd) }) { Text(repo.t("取消", "Cancel")) }
+                    TextButton(onClick = {
+                        onPick(String.format(Locale.US, "%04d%02d%02d", year, month, shownDay))
+                    }) { Text(repo.t("确定", "OK")) }
+                }
+            }
+        }
+        return
+    }
     val state = rememberDatePickerState(initialSelectedDateMillis = parseDateMillis(initialYmd))
     DatePickerDialog(
         onDismissRequest = { onPick(initialYmd) },

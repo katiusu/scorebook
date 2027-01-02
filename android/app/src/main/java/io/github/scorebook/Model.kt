@@ -18,7 +18,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-dev.18"
+const val APP_VERSION = "1.4.0-dev.19"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -695,6 +695,7 @@ class Repo(val ctx: Context) {
     var lang by mutableStateOf(prefs.getString("lang", "zh") ?: "zh"); private set
     var accent by mutableStateOf(prefs.getString("accent", "purple") ?: "purple"); private set
     var theme by mutableStateOf(prefs.getString("theme", "auto") ?: "auto"); private set
+    var uiStyle by mutableStateOf(prefs.getString("uiStyle", "material") ?: "material"); private set
     var autoCheck by mutableStateOf(prefs.getBoolean("autoCheck", true)); private set
     var sync by mutableStateOf(loadSync()); private set
     var update by mutableStateOf<UpdateUi?>(null)
@@ -738,6 +739,7 @@ class Repo(val ctx: Context) {
     fun applyLang(v: String) { lang = v; prefs.edit().putString("lang", v).apply() }
     fun applyAccent(v: String) { accent = v; prefs.edit().putString("accent", v).apply() }
     fun applyTheme(v: String) { theme = v; prefs.edit().putString("theme", v).apply(); state = state.copy(settings = state.settings.copy(theme = v, updatedAt = System.currentTimeMillis())); persist() }
+    fun applyUiStyle(v: String) { uiStyle = v; prefs.edit().putString("uiStyle", v).apply() }
     fun applyAutoCheck(v: Boolean) {
         autoCheck = v
         if (v) updateCheckedOnce = false
