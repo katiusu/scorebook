@@ -345,14 +345,14 @@ fun ScorebookApp(repo: Repo) {
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = slideInVertically(spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(220)),
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
                 exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140))
             ) { BottomBar(repo) }
         },
         floatingActionButton = {
             AnimatedVisibility(
                 visible = showBar,
-                enter = scaleIn(spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), initialScale = 0.4f) + fadeIn(tween(200)),
+                enter = fadeIn(tween(200, easing = FastOutSlowInEasing)),
                 exit = scaleOut(tween(180, easing = FastOutSlowInEasing), targetScale = 0.4f) + fadeOut(tween(120))
             ) {
                 FloatingActionButton(
@@ -397,8 +397,7 @@ fun ScorebookApp(repo: Repo) {
                 },
                 label = "page"
             ) { r ->
-                val isSubPage = r in setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
-                CompositionLocalProvider(LocalEntryAnim provides !isSubPage) {
+                CompositionLocalProvider(LocalEntryAnim provides false) {
                 when (r) {
                     "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" }, onDetail = { id -> repo.detailId = id; repo.sub = "detail" })
                     "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.sub = "detail" }
@@ -1828,19 +1827,19 @@ fun AboutScreen(repo: Repo) {
                     }
                     Spacer(Modifier.height(4.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openUrl(repo.ctx, "https://github.com/ZhengERen") }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openUrl(repo.ctx, "https://github.com/Epsilune") }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.avatar_zhengeren),
+                            painter = painterResource(R.drawable.avatar_epsilune),
                             contentDescription = repo.t("贡献者头像", "Contributor avatar"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(44.dp).clip(CircleShape)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(repo.t("正e人", "正e人"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("@ZhengERen", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                            Text("Epsilune", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text("@Epsilune", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                         Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
