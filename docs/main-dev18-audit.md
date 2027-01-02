@@ -3,14 +3,7 @@
 > 基线：`main` = `58846c0`（1.4.0-dev.18，versionCode 25）。设备当时安装的是 dev.20（versionCode 27），需先装回 dev.18 验证。
 > 本文件由对话记录 + 源码逐行核对生成；本地无 Android SDK/Gradle，未编译、未真机验证。
 
-## 一、上一轮（dev.20）做得不对的地方（已撇掉，仅存档）
-
-1. 沉浸式导航栏只做在 MiuiX 专用分支里，还替换成模板 `GlassNavigationBar` 并引入整套 miuix 依赖；dev.18 只有 Material 3 一套 UI，M3 侧完全没改。而 dev.18 本来已有 `enableEdgeToEdge`（`MainActivity.kt:255-259`）与透明系统栏（`:237-242`），缺的是内容真正延伸到导航栏后 + 悬浮/半透明底栏 + 统一 inset 处理。
-2. 预测性返回是手写假动画：`PredictiveBackHandler` + `backProgress` 只对整页 `graphicsLayer` 做缩小/淡出/右移（scale 1-0.05p、alpha 1-0.08p、translationX 24dp*p），既没有在 Manifest 开启 `enableOnBackInvokedCallback`（dev.18 清单无此属性），也没有预览返回目标页，抬手后才切路由。
-3. dev.20 另起 2132 行 `MiuixApp.kt`，路由返回逻辑与 M3 分叉（AI 填写页、对话框、编辑返回详情各自一套）。
-4. dev.20 分支 `dsh-ea59b7de-16ad` 保留不动，未合并 main。
-
-## 二、dev.18（main）现状：页面里还有哪些「从下向上」/问题动画
+## 一、dev.18（main）现状：页面里还有哪些「从下向上」/问题动画
 
 按源码行号（`android/app/src/main/java/io/github/scorebook/MainActivity.kt`，基线 `58846c0`）：
 
@@ -36,7 +29,7 @@
 
 结论：dev.18 仍保有「标签页卡片 AppearIn/SBCard 上移 + 底栏整条弹上 + FAB 放大 + 标签页切换整页上滑 + 首页/趋势/图表摘要上滑」这一整套从下向上的动画，与被回滚前用户反复报告的现象同源。
 
-## 三、为什么 main 会有这些问题（根因）
+## 二、为什么 main 会有这些问题（根因）
 
 1. **重建范围只到 dev.14**：dev.18（`58846c0`）是以 dev.7（`31c4ccd`）为父、`git revert` 掉 dev.8 后，只把 dev.9–dev.14 的功能搬回来（用户 m03102 要求「到 dev14」）。
 2. **修复这些动画的提交在 dev.15/dev.16，晚于 dev.14，因此不在 main 里**：
@@ -46,7 +39,7 @@
 3. **dev.13/dev.14 只修了子页局部**：dev.13 只让子页内部 `LocalEntryAnim=false`（Detail 本来 `SBCard(animate=false)`，观感小），dev.14 只按前进/返回重排子页横向转场；标签页入场、底栏/FAB 弹入、标签页纵向切换都没动，所以重建回 dev.14 后「从下向上」的问题又回来了。
 4. dev.17（`90f984e`，只回退 targetSdk 35 做对照）同样不在 main 历史里；dev.18 构建链是 dev.7 那套（AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.12.01 / targetSdk 35），不是平台动画差异导致。
 
-## 四、若要继续整改（待用户确认，尚未动代码）
+## 三、若要继续整改（待用户确认，尚未动代码）
 
 - 在 main（dev.18）上直接做：
   1. 沉浸式导航栏（M3 统一）：保持透明系统栏/边到边，底栏改悬浮半透明圆角胶囊、内容延伸其下、统一 inset（去掉 Detail 的额外 navigationBarsPadding 双安全区）。

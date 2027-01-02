@@ -41,20 +41,14 @@
 - dev.13/dev.14 只处理子页内部与子页之间的转场（Detail 本来就 `SBCard(animate=false)`，观感小），标签页卡片 AppearIn/SBCard、底栏整条弹上、FAB 放大、标签页切换整页上滑都没动 → 重建到 dev.14 后整套「从下向上」复活。
 - 设备系统动画缩放为 1.0，与 Android 17 / targetSdk 37 平台无关（dev.18 构建链是 AGP 8.7.3 / Kotlin 2.0.21 / Compose BOM 2024.12.01 / targetSdk 35）。
 
-## 5. dev.20 做得不对的地方（已撇掉，详见 docs/main-dev18-audit.md 第一节）
-
-1. 沉浸式导航栏只做在 MiuiX 分支并换成模板玻璃底栏，引入整套 miuix 依赖；M3 侧未改。
-2. 预测性返回是手写假动画：`PredictiveBackHandler`+`backProgress` 只对整页 graphicsLayer 缩放/淡出/右移 24dp，Manifest 未开 `enableOnBackInvokedCallback`，也没有预览返回目标页。
-3. 另起 2132 行 MiuixApp.kt，路由返回逻辑与 M3 分叉。
-
-## 6. 排查命令备忘
+## 5. 排查命令备忘
 
 - 源码定位：`grep -n "AppearIn\|SBCard\|AnimatedContent\|slideIn" MainActivity.kt`。
 - 设备版本：`/root/dsh-bin/adb-shell dumpsys package io.github.scorebook | grep -E "versionCode|versionName|lastUpdateTime"`。
 - CI artifact 在 `/sdcard/Download/scorebook-release-apk (N).zip`，解出 app-release.apk 后 md5sum 与设备 base.apk 比对。
 - 本地不能编译（无 Android SDK/Gradle，用户禁止安装构建链），只能静态审查 + 等 CI。
 
-## 7. 教训（必须遵守）
+## 6. 教训（必须遵守）
 
 1. 动画问题先确认动画实际挂在哪个 Composable（标签页重建 vs 子页内部 vs 底栏），不要只改最显眼的转场分支。
 2. 改页面级动画时，检查该动画是否会被页面重建重播（AnimatedContent 销毁重建内容）。
