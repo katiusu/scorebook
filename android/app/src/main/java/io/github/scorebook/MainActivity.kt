@@ -308,6 +308,10 @@ fun subjectColor(hex: String): Color = try { Color(android.graphics.Color.parseC
 
 @Composable
 fun ScorebookApp(repo: Repo) {
+    if (LocalUiStyle.current == UiStyle.Miuix) {
+        CompositionLocalProvider(LocalEntryAnim provides false) { MiuixApp(repo) }
+        return
+    }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -2529,7 +2533,7 @@ fun AiFillPage(
     }
 }
 
-private fun buildAiPrompt(subjects: List<Subject>): String {
+internal fun buildAiPrompt(subjects: List<Subject>): String {
     val names = if (subjects.isEmpty()) "语文、数学、英语" else subjects.joinToString("、") { it.name }
     return """你是一个成绩整理助手，负责把学生口语描述的考试成绩整理成「成绩本」App 的标准 JSON。
 

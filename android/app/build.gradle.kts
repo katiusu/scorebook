@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.scorebook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.4.0-dev.19"
+        versionCode = 27
+        versionName = "1.4.0-dev.20"
         val commit = (project.findProperty("buildCommit") as String?) ?: ""
         buildConfigField("String", "GIT_COMMIT", "\"$commit\"")
     }
@@ -40,8 +40,8 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures { compose = true; buildConfig = true }
 }
@@ -50,7 +50,15 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
+    implementation("top.yukonga.miuix.kmp:miuix-core:0.9.5-rc08")
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-material:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc08")
+    implementation("androidx.graphics:graphics-shapes:1.1.0")
+    implementation("androidx.compose.material:material-icons-core:1.7.8")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
