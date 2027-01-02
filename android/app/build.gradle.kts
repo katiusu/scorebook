@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val changelogAssetsDir = layout.buildDirectory.dir("generated/changelogAssets")
+
 android {
     namespace = "io.github.scorebook"
     compileSdk = 35
@@ -11,8 +13,8 @@ android {
         applicationId = "io.github.scorebook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.4.0-rc.1"
+        versionCode = 29
+        versionName = "1.4.0-rc.2"
         val commit = (project.findProperty("buildCommit") as String?) ?: ""
         buildConfigField("String", "GIT_COMMIT", "\"$commit\"")
     }
@@ -42,7 +44,19 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(changelogAssetsDir)
+        }
+    }
 }
+
+val copyChangelog by tasks.registering(Copy::class) {
+    from(rootProject.file("../changelog.md"))
+    into(changelogAssetsDir)
+}
+tasks.configureEach { if (name == "preBuild") dependsOn(copyChangelog) }
+
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

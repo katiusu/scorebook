@@ -43,4 +43,30 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" android/app/build/outputs/apk/release/*.apk --title "成绩本 ${{ github.ref_name }}" --generate-notes
+          APK_NAME="scorebook-${{ github.ref_name }}.apk"
+          cp android/app/build/outputs/apk/release/*.apk "$APK_NAME"
+          VERSION="${{ github.ref_name }}"
+          VERSION="${VERSION#v}"
+          python3 - "$VERSION" "$RUNNER_TEMP/release-notes.md" <<'PY'
+          import re, sys
+          version, out = sys.argv[1], sys.argv[2]
+          text = open('changelog.md', encoding='utf-8').read().replace('\r\n', '\n')
+          lines = text.split('\n')
+          pattern = re.compile(r'^##\s+\[?v?([^\]\s]+)\]?.*$')
+          start = None
+          end = len(lines)
+          for i, line in enumerate(lines):
+              m = pattern.match(line)
+              if m:
+                  if start is not None:
+                      end = i
+                      break
+                  if m.group(1) == version:
+                      start = i
+          if start is None:
+              section = f'版本 {version}\n'
+          else:
+              section = '\n'.join(lines[start:end]).strip() + '\n'
+          open(out, 'w', encoding='utf-8').write(section)
+          PY
+          gh release create "${{ github.ref_name }}" "$APK_NAME" --title "成绩本 ${{ github.ref_name }}" --notes-file "$RUNNER_TEMP/release-notes.md"

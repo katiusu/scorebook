@@ -54,3 +54,10 @@
 2. 改页面级动画时，检查该动画是否会被页面重建重播（AnimatedContent 销毁重建内容）。
 3. 回滚/重建分支时逐一核对被排除提交里是否含后续 bugfix（dev.15/16 就是这样丢的）。
 4. 每次修复都要把根因、精确行号、验证方式写入本文件与记忆库。
+
+## 7. 1.4.0-rc.2 补充：预测性返回与沉浸式（2027-01-03）
+
+- 系统返回键/手势改由 `PredictiveBackHandler(enabled = repo.sub != null)`（MainActivity.kt:361）接管：手势过程中底层渲染返回目标页预览（`backTarget`），当前页随 `backProgress` 缩放至 0.94、右移 28dp、alpha 0.88，目标页上叠 0.14*progress 的黑色 scrim；取消时 spring 回弹。
+- 手势确认后 `skipNextTransition = true`，AnimatedContent 的 transitionSpec 在该次切换返回 `EnterTransition.None togetherWith ExitTransition.None`（MainActivity.kt:480），确认瞬间交换、不再播一遍转场；`LaunchedEffect(route, skipNextTransition)` 80ms 后复位（MainActivity.kt:427）。普通返回按钮/返回键仍走原有转场分支（backSub 等），未改变既有打开/关闭转场。
+- 根页（标签页）不拦截返回手势，交给系统处理。
+- 沉浸式：Scaffold `contentWindowInsets = WindowInsets.statusBars`（MainActivity.kt:436），子页底部无系统导航栏 inset，内容延伸至透明手势条下方；主页底栏/FAB 及其 fadeIn/fadeOut 入场未改。详见 docs/updates-and-back.md。

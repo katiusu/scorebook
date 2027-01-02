@@ -13,10 +13,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -62,12 +65,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -182,6 +187,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -329,7 +335,20 @@ fun ScorebookApp(repo: Repo) {
             repo.checkUpdate(silent = true)
         }
     }
-    BackHandler(enabled = repo.sub != null) {
+    val showBar = repo.sub == null
+    val route = repo.sub ?: repo.tab
+    var backTarget by remember { mutableStateOf<String?>(null) }
+    val backProgress = remember { Animatable(0f) }
+    var skipNextTransition by remember { mutableStateOf(false) }
+
+    fun backTargetFor(r: String?): String = when {
+        r == "about" -> "settings"
+        r == "credits" -> "about"
+        r == "entry" && repo.entryFromDetail -> "detail"
+        else -> repo.tab
+    }
+
+    fun commitBack() {
         if (repo.sub == "entry" && repo.entryFromDetail) {
             repo.entryFromDetail = false
             repo.sub = "detail"
@@ -338,10 +357,83 @@ fun ScorebookApp(repo: Repo) {
         }
     }
 
-    val showBar = repo.sub == null
-    val route = repo.sub ?: repo.tab
+    // 预测性返回：手势过程中在底层预览返回目标页，当前页跟手缩放/右移/淡出；取消时弹回。
+    PredictiveBackHandler(enabled = repo.sub != null) { events ->
+        var hadProgress = false
+        try {
+            events.collect { ev ->
+                if (!hadProgress) {
+                    hadProgress = true
+                    backTarget = backTargetFor(repo.sub)
+                }
+                backProgress.snapTo(ev.progress.coerceIn(0f, 1f))
+            }
+            if (hadProgress) {
+                // 手势确认：目标页已在底层全屏预览，瞬时交换避免叠加第二段转场。
+                backTarget = null
+                skipNextTransition = true
+                backProgress.snapTo(0f)
+                commitBack()
+            } else {
+                // 普通返回键 / 手势未提供预测进度：沿用页面原有转场。
+                commitBack()
+            }
+        } catch (e: CancellationException) {
+            // 回调协程被取消时自身已无法挂起做动画，放到页面作用域里弹回。
+            scope.launch {
+                backProgress.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+                backTarget = null
+            }
+            throw e
+        }
+    }
+
+    val renderRoute: @Composable (String) -> Unit = { r ->
+        CompositionLocalProvider(LocalEntryAnim provides false) {
+            when (r) {
+                "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" }, onDetail = { id -> repo.detailId = id; repo.sub = "detail" })
+                "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.sub = "detail" }
+                "detail" -> DetailScreen(repo) { id -> repo.editingId = id; repo.entryFromDetail = true; repo.sub = "entry" }
+                "trend" -> TrendScreen(repo, trendMode, { trendMode = it }, trendSubjectIndex, { trendSubjectIndex = it }) { sid ->
+                    rankSubjectId = sid
+                    repo.sub = "ranks"
+                }
+                "stats" -> StatsScreen(repo)
+                "me" -> MineScreen(
+                    repo,
+                    onExport = { exportLauncher.launch("scorebook-backup-" + today() + ".json") },
+                    onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onPasteImport = { importDialog = true },
+                    onCopy = {
+                        clipboard.setText(AnnotatedString(repo.state.toJson()))
+                        repo.toast(repo.t("已复制备份文本", "Backup text copied"))
+                    },
+                    onPaste = {
+                        val t = clipboard.getText()?.text ?: ""
+                        if (repo.importText(t)) repo.toast(repo.t("已导入备份", "Backup imported"))
+                        else repo.toast(repo.t("剪贴板里没有有效的备份文本", "No valid backup text in clipboard"))
+                    }
+                )
+                "settings" -> SettingsScreen(repo)
+                "about" -> AboutScreen(repo)
+                "credits" -> CreditsScreen(repo)
+                "sync" -> SyncScreen(repo)
+                "entry" -> EntryScreen(repo)
+                "ranks" -> RankScreen(repo, rankSubjectId)
+            }
+        }
+    }
+
+    LaunchedEffect(route, skipNextTransition) {
+        if (skipNextTransition) {
+            delay(80)
+            skipNextTransition = false
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.statusBars,
         bottomBar = {
             AnimatedVisibility(
                 visible = showBar,
@@ -365,75 +457,65 @@ fun ScorebookApp(repo: Repo) {
         }
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
-            AnimatedContent(
-                targetState = route,
-                transitionSpec = {
-                    val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
-                    val fromSub = initialState in subRoutes
-                    val toSub = targetState in subRoutes
-                    val backSub = (initialState to targetState) in setOf(
-                        "about" to "settings",
-                        "credits" to "about",
-                        "entry" to "detail"
-                    )
-                    val incoming = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))
-                    val incomingFromLeft = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(240))
-                    val incomingFade = fadeIn(tween(220, easing = FastOutSlowInEasing))
-                    val outgoingLeft = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(180))
-                    val outgoingRight = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180))
-                    when {
-                        // Opening a sub-page from a tab: slide in from the right, old page drifts left and fades.
-                        toSub && !fromSub -> incoming togetherWith outgoingLeft
-                        // Leaving sub-pages straight back to a tab: sub-page slides out to the right, tab only fades in.
-                        fromSub && !toSub -> incomingFade togetherWith outgoingRight
-                        // Going back to the parent sub-page: current page slides out right, parent eases back from the left.
-                        fromSub && toSub && backSub -> incomingFromLeft togetherWith outgoingRight
-                        // Opening another sub-page from a sub-page.
-                        fromSub && toSub -> incoming togetherWith outgoingLeft
-                        // Tab-to-tab switch keeps the vertical fade/slide transition.
-                        else -> (fadeIn(tween(320, easing = FastOutSlowInEasing)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 16 } + scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
-                            (fadeOut(tween(150)) + slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 24 } + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.985f))
+            val preview = backTarget
+            if (preview != null && preview != route) {
+                Box(Modifier.fillMaxSize()) { renderRoute(preview) }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.14f * backProgress.value)))
+            }
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val p = backProgress.value
+                        scaleX = 1f - 0.06f * p
+                        scaleY = 1f - 0.06f * p
+                        translationX = 28.dp.toPx() * p
+                        alpha = 1f - 0.12f * p
                     }
-                },
-                label = "page"
-            ) { r ->
-                CompositionLocalProvider(LocalEntryAnim provides false) {
-                when (r) {
-                    "home" -> HomeScreen(repo, onNew = { repo.editingId = null; repo.entryFromDetail = false; repo.sub = "entry" }, onDetail = { id -> repo.detailId = id; repo.sub = "detail" })
-                    "records" -> RecordsScreen(repo) { id -> repo.detailId = id; repo.sub = "detail" }
-                    "detail" -> DetailScreen(repo) { id -> repo.editingId = id; repo.entryFromDetail = true; repo.sub = "entry" }
-                    "trend" -> TrendScreen(repo, trendMode, { trendMode = it }, trendSubjectIndex, { trendSubjectIndex = it }) { sid ->
-                        rankSubjectId = sid
-                        repo.sub = "ranks"
-                    }
-                    "stats" -> StatsScreen(repo)
-                    "me" -> MineScreen(
-                        repo,
-                        onExport = { exportLauncher.launch("scorebook-backup-" + today() + ".json") },
-                        onImport = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                        onPasteImport = { importDialog = true },
-                        onCopy = {
-                            clipboard.setText(AnnotatedString(repo.state.toJson()))
-                            repo.toast(repo.t("已复制备份文本", "Backup text copied"))
-                        },
-                        onPaste = {
-                            val t = clipboard.getText()?.text ?: ""
-                            if (repo.importText(t)) repo.toast(repo.t("已导入备份", "Backup imported"))
-                            else repo.toast(repo.t("剪贴板里没有有效的备份文本", "No valid backup text in clipboard"))
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                AnimatedContent(
+                    targetState = route,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        if (skipNextTransition) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val subRoutes = setOf("settings", "about", "credits", "sync", "entry", "ranks", "detail")
+                            val fromSub = initialState in subRoutes
+                            val toSub = targetState in subRoutes
+                            val backSub = (initialState to targetState) in setOf(
+                                "about" to "settings",
+                                "credits" to "about",
+                                "entry" to "detail"
+                            )
+                            val incoming = slideInHorizontally(tween(360, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(240))
+                            val incomingFromLeft = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(240))
+                            val incomingFade = fadeIn(tween(220, easing = FastOutSlowInEasing))
+                            val outgoingLeft = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(180))
+                            val outgoingRight = slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(180))
+                            when {
+                                // Opening a sub-page from a tab: slide in from the right, old page drifts left and fades.
+                                toSub && !fromSub -> incoming togetherWith outgoingLeft
+                                // Leaving sub-pages straight back to a tab: sub-page slides out to the right, tab only fades in.
+                                fromSub && !toSub -> incomingFade togetherWith outgoingRight
+                                // Going back to the parent sub-page: current page slides out right, parent eases back from the left.
+                                fromSub && toSub && backSub -> incomingFromLeft togetherWith outgoingRight
+                                // Opening another sub-page from a sub-page.
+                                fromSub && toSub -> incoming togetherWith outgoingLeft
+                                // Tab-to-tab switch keeps the vertical fade/slide transition.
+                                else -> (fadeIn(tween(320, easing = FastOutSlowInEasing)) + slideInVertically(tween(380, easing = FastOutSlowInEasing)) { it / 16 } + scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
+                                    (fadeOut(tween(150)) + slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { -it / 24 } + scaleOut(tween(240, easing = FastOutSlowInEasing), targetScale = 0.985f))
+                            }
                         }
-                    )
-                    "settings" -> SettingsScreen(repo)
-                    "about" -> AboutScreen(repo)
-                    "credits" -> CreditsScreen(repo)
-                    "sync" -> SyncScreen(repo)
-                    "entry" -> EntryScreen(repo)
-                    "ranks" -> RankScreen(repo, rankSubjectId)
-                }
-                }
+                    },
+                    label = "page"
+                ) { r -> renderRoute(r) }
             }
         }
     }
 
+    val dlgInfo = repo.update?.info
+    if (repo.updateDialog && dlgInfo != null && dlgInfo.available) UpdateDialog(repo) { repo.updateDialog = false }
     if (importDialog) PasteImportDialog(repo) { importDialog = false }
     ConflictDialog(repo)
 }
@@ -1019,7 +1101,7 @@ fun previousOf(state: AppState, exam: Exam): Exam? {
 fun DetailScreen(repo: Repo, onEdit: (String) -> Unit) {
     val state = repo.state
     val exam = repo.detailId?.let { id -> state.exams.firstOrNull { it.id == id } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
         SubHead(repo.t("考试详情", "Exam details")) { repo.sub = null }
         if (exam == null) {
             EmptyHint(repo.t("考试不存在", "Exam not found"), repo.t("它可能已被删除或同步覆盖", "It may have been deleted or overwritten by sync"))
@@ -1120,7 +1202,6 @@ fun DetailScreen(repo: Repo, onEdit: (String) -> Unit) {
                 SBButton(repo.t("编辑", "Edit"), { onEdit(exam.id) }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Rounded.Edit)
             }
         }
-        Spacer(Modifier.navigationBarsPadding())
     }
 }
 
@@ -1552,6 +1633,10 @@ fun UpdateBlock(repo: Repo) {
     val info = u?.info
     val buildCommit = BuildConfig.GIT_COMMIT.take(7).ifEmpty { repo.t("本地构建", "local build") }
     var notesExpanded by remember(info) { mutableStateOf(false) }
+    var showChangelog by remember { mutableStateOf(false) }
+    val changelog = remember {
+        runCatching { repo.ctx.assets.open("changelog.md").bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
+    }
     Column(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))) {
     Text(repo.t("当前版本 v", "Current version v") + APP_VERSION + " · " + repo.t("构建 ", "build ") + buildCommit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
@@ -1563,8 +1648,7 @@ fun UpdateBlock(repo: Repo) {
         }
         u?.error != null -> Text(repo.t("检查失败：", "Check failed: ") + u.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         info != null && info.available -> Column {
-            val label = if (info.kind == "release") repo.t("发现新版本 v", "New version available: v") + info.version else repo.t("发现新提交 ", "New commit ") + info.shortCommit
-            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            Text(repo.t("发现新版本 v", "New version available: v") + info.version, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             if (info.title.isNotBlank()) Text(info.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (info.notes.isNotBlank()) {
                 val longNotes = info.notes.lines().size > 6 || info.notes.length > 260
@@ -1585,27 +1669,48 @@ fun UpdateBlock(repo: Repo) {
                     }
                 }
             }
-            TextButton(onClick = { openUrl(repo.ctx, info.url) }) { Text(repo.t("查看更新", "View update")) }
+            Row {
+                TextButton(onClick = { repo.updateDialog = true }) { Text(repo.t("立即更新", "Update now")) }
+                TextButton(onClick = { openUrl(repo.ctx, info.url) }) { Text(repo.t("查看更新", "View release")) }
+            }
         }
         info != null -> Text(repo.t("已是最新版本", "You are on the latest version"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> Text(repo.t("检查 GitHub Release，若没有 Release 则比较 main 最新提交", "Checks GitHub Releases, falling back to the latest main commit"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> Text(repo.t("检查 GitHub Release 是否有新版本", "Checks GitHub Releases for a newer version"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Spacer(Modifier.height(8.dp))
     SBButton(repo.t("检查更新", "Check for updates"), { scope.launch { repo.checkUpdate(silent = false) } }, primary = false, enabled = u?.checking != true, icon = Icons.Rounded.Refresh)
+    Spacer(Modifier.height(8.dp))
+    SBButton(repo.t("查看当前版本更新日志", "Changelog for this version"), { showChangelog = true }, primary = false)
     Spacer(Modifier.height(10.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(repo.t("自动检查更新", "Auto-check updates"), style = MaterialTheme.typography.bodyLarge)
-            Text(repo.t("启动应用时自动检查新版本", "Check for new versions at launch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(repo.t("启动应用时自动检查新版本，有更新时弹出提示", "Check for new versions at launch and show a dialog when one is available"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = repo.autoCheck, onCheckedChange = { repo.applyAutoCheck(it) })
     }
+    }
+    if (showChangelog) {
+        val section = changelog?.let { changelogSection(it, APP_VERSION) }?.ifBlank { changelog }
+        AlertDialog(
+            onDismissRequest = { showChangelog = false },
+            title = { Text(repo.t("更新日志 v", "Changelog v") + APP_VERSION) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(
+                        section ?: repo.t("随包更新日志里没有当前版本的说明。", "No changelog entry for this version is bundled."),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showChangelog = false }) { Text(repo.t("关闭", "Close")) } }
+        )
     }
 }
 
 @Composable
 fun SettingsScreen(repo: Repo) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
         SubHead(repo.t("设置", "Settings")) { repo.sub = null }
         Column(Modifier.padding(horizontal = 16.dp)) {
             SBCard {
@@ -1883,7 +1988,7 @@ fun CreditsScreen(repo: Repo) {
         Triple("m3e-canvas", "MIT", "https://github.com/lnkiai/m3e-canvas"),
         Triple("ui-moments", "MIT", "https://github.com/guanmo-ai/ui-moments")
     )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
         SubHead(repo.t("开源致谢", "Credits")) { repo.sub = "about" }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items.forEachIndexed { i, c ->
@@ -1920,7 +2025,7 @@ fun SyncScreen(repo: Repo) {
     var tokenText by remember { mutableStateOf(s.token) }
     var autoPull by remember { mutableStateOf(s.autoPull) }
     fun buildCfg(): SyncCfg = s.copy(repo = repoText.trim(), branch = branchText.trim().ifEmpty { "main" }, path = pathText.trim().ifEmpty { "data/scorebook.json" }, token = tokenText.trim(), autoPull = autoPull)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
         SubHead(repo.t("GitHub 同步", "GitHub sync")) { repo.sub = null }
         Column(Modifier.padding(horizontal = 16.dp)) {
             SBCard {
@@ -2083,7 +2188,7 @@ fun EntryScreen(repo: Repo) {
     }
 
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 48.dp)) {
         SubHead(if (existing == null) repo.t("记一次考试", "Add exam") else repo.t("编辑考试", "Edit exam")) {
             if (repo.entryFromDetail) {
                 repo.entryFromDetail = false
@@ -2319,7 +2424,7 @@ fun AiFillPage(
     }
     BackHandler { onClose() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 48.dp)) {
             SubHead(repo.t("用 AI 生成 JSON 填写", "Generate JSON with AI")) { onClose() }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AppearIn(0) {

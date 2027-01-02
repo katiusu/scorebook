@@ -8,17 +8,19 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
 
-const val APP_VERSION = "1.4.0-rc.1"
+const val APP_VERSION = "1.4.0-rc.2"
 const val UPDATE_REPO = "katiusu/scorebook"
 val TYPES = listOf("模考", "月考", "期中", "期末", "周测", "小测", "其他")
 val COLORS = listOf("#e8873a", "#4f7cff", "#9b6bff", "#0ea5a4", "#ef5b7a", "#1faa6b", "#d97706", "#0891b2", "#db2777", "#64748b")
@@ -440,7 +442,14 @@ data class SyncCfg(
 )
 
 data class RemoteFile(val exists: Boolean, val sha: String?, val state: AppState?)
-data class UpdateInfo(val available: Boolean, val kind: String, val version: String, val shortCommit: String, val url: String, val title: String, val notes: String = "")
+data class UpdateInfo(
+    val available: Boolean,
+    val version: String,
+    val tag: String,
+    val url: String,
+    val title: String,
+    val notes: String = ""
+)
 
 class SyncException(val code: String, override val message: String) : Exception(message)
 
@@ -577,109 +586,117 @@ private fun htmlToText(html: String): String {
 private fun atomEntries(xml: String): List<String> =
     Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { it.groupValues[1] }.toList()
 
-// 优先读取 GitHub Atom 源（无需 token，不受匿名 API 每小时 60 次限流），失败时回退 GitHub API。
-fun checkForUpdate(currentVersion: String, buildCommit: String): UpdateInfo {
-    var apiError: Exception? = null
+// 只读取 GitHub Releases Atom 源：无需 token、不调用 API，也不再比较 main 提交。
+fun checkForUpdate(currentVersion: String): UpdateInfo {
     val releasesUrl = "https://github.com/" + UPDATE_REPO + "/releases.atom"
-    val commitsUrl = "https://github.com/" + UPDATE_REPO + "/commits/main.atom"
+    val (code, text) = req("GET", releasesUrl, accept = "application/atom+xml")
+    if (code != 200) throw SyncException("HTTP_" + code, "HTTP " + code)
+    val entry = firstAtomEntry(text) ?: return UpdateInfo(false, "", "", "", "", "")
+    val href = atomLink(entry)
+    val tag = if (href.contains("/releases/tag/")) href.substringAfterLast("/releases/tag/").substringBefore("?") else ""
+    val v = tag.removePrefix("v").removePrefix("V")
+    val available = v.isNotEmpty() && semverCompare(v, currentVersion) > 0
+    val title = atomTitle(entry).ifEmpty { tag }
+    val notes = if (available) htmlToText(atomContent(entry)) else ""
+    return UpdateInfo(available, v, tag, href, title, notes)
+}
 
-    // 1) 最新 Release（含开发版预发布）：先查版本号，若比当前新则提示新版本。
-    var checkedRelease = false
-    try {
-        val (code, text) = req("GET", releasesUrl, accept = "application/atom+xml")
-        if (code == 200) {
-            checkedRelease = true
-            val entry = firstAtomEntry(text)
-            if (entry != null) {
-                val href = atomLink(entry)
-                val tag = if (href.contains("/releases/tag/")) href.substringAfterLast("/releases/tag/").substringBefore("?") else ""
-                val v = tag.removePrefix("v").removePrefix("V")
-                if (v.isNotEmpty() && semverCompare(v, currentVersion) > 0) {
-                    val title = atomTitle(entry).ifEmpty { tag }
-                    val notes = htmlToText(atomContent(entry))
-                    return UpdateInfo(true, "release", v, "", href, title, notes)
-                }
-            }
+// 从仓库根 changelog.md 中取出指定版本的章节正文（不含二级标题行）。
+fun changelogSection(markdown: String, version: String): String {
+    val target = version.trim().removePrefix("v").removePrefix("V")
+    val lines = markdown.replace("\r\n", "\n").lines()
+    val heading = Regex("^##\\s+\\[?v?([^\\]\\s]+)\\]?.*$")
+    var inside = false
+    val out = mutableListOf<String>()
+    for (line in lines) {
+        val m = heading.find(line)
+        if (m != null) {
+            if (inside) break
+            if (m.groupValues[1] == target) inside = true
+            continue
         }
-    } catch (e: Exception) {
-        apiError = e
+        if (inside) out += line
     }
-    if (!checkedRelease) {
+    return out.joinToString("\n").trim()
+}
+
+// 下载 Release 附件：优先 scorebook-<tag>.apk，404 时回退 app-release.apk。
+// 校验 HTTP 200、完整大小、包名与 versionName 高于当前版本；失败删除临时文件。
+// onProgress 在 IO 线程回调，调用方需要自行切回主线程更新界面。
+suspend fun downloadUpdateApk(ctx: Context, info: UpdateInfo, onProgress: (Int?) -> Unit): File = withContext(Dispatchers.IO) {
+    val tag = info.tag.trim()
+    if (tag.isEmpty()) throw IllegalStateException("更新信息缺少版本标签")
+    val dir = File(ctx.cacheDir, "updates")
+    if (!dir.isDirectory && !dir.mkdirs()) throw IllegalStateException("无法创建更新缓存目录")
+    val candidates = listOf("scorebook-" + tag + ".apk", "app-release.apk")
+    var lastError: Exception? = null
+    for (name in candidates) {
+        if (!isActive) throw CancellationException("download cancelled")
+        val tmp = File.createTempFile("scorebook-update-", ".apk", dir)
+        var ok = false
         try {
-            val (code, text) = req("GET", "https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest")
-            if (code == 200) {
-                val o = JSONObject(text)
-                val tag = o.optString("tag_name", "").trim()
-                val v = tag.removePrefix("v").removePrefix("V")
-                val url = o.optString("html_url", "")
-                val title = o.optString("name", "").ifEmpty { tag }
-                if (v.isNotEmpty() && semverCompare(v, currentVersion) > 0) {
-                    val notes = htmlToText(o.optString("body", ""))
-                    return UpdateInfo(true, "release", v, "", url, title, notes)
-                }
-            } else if (code != 404) {
-                throw SyncException("HTTP_" + code, "HTTP " + code)
-            }
-        } catch (e: Exception) {
-            apiError = e
-        }
-    }
-
-    // 2) 没有更新的 Release：比较 main 最新提交与安装包的构建提交（开发版更新检测）。
-    try {
-        val (c, t) = req("GET", commitsUrl, accept = "application/atom+xml")
-        if (c == 200) {
-            val entries = atomEntries(t)
-            val entry = entries.firstOrNull()
-            val sha = entry?.let { Regex("Grit::Commit/([0-9a-fA-F]{7,40})").find(it)?.groupValues?.getOrNull(1) } ?: ""
-            if (sha.isNotEmpty()) {
-                val short = sha.take(7)
-                val href = entry?.let { atomLink(it) } ?: ""
-                val url = href.ifEmpty { "https://github.com/" + UPDATE_REPO + "/commit/" + sha }
-                val msg = entry?.let { atomTitle(it) } ?: ""
-                val cur = buildCommit.trim().take(7)
-                val available = cur.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
-                val titles = entries.mapNotNull { e ->
-                    val eSha = Regex("Grit::Commit/([0-9a-fA-F]{7,40})").find(e)?.groupValues?.getOrNull(1) ?: ""
-                    val m = atomTitle(e)
-                    if (m.isEmpty()) null else (eSha to m)
-                }.take(20)
-                var notes = ""
-                if (available && titles.isNotEmpty()) {
-                    if (cur.isEmpty()) {
-                        notes = ""
-                    } else {
-                        val idx = titles.indexOfFirst { (eSha, _) ->
-                            eSha.isNotEmpty() && (eSha.startsWith(cur) || cur.startsWith(eSha.take(7)))
+            val url = "https://github.com/" + UPDATE_REPO + "/releases/download/" + enc(tag) + "/" + enc(name)
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.requestMethod = "GET"
+                c.connectTimeout = 15000
+                c.readTimeout = 20000
+                c.instanceFollowRedirects = true
+                c.setRequestProperty("Accept", "application/octet-stream")
+                c.setRequestProperty("User-Agent", "scorebook-android/" + APP_VERSION)
+                val code = c.responseCode
+                if (code != 200) throw IllegalStateException("HTTP " + code)
+                val total = if (c.contentLengthLong > 0L) c.contentLengthLong else -1L
+                var received = 0L
+                var lastPercent = -2
+                c.inputStream.use { input ->
+                    tmp.outputStream().use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            if (!isActive) throw CancellationException("download cancelled")
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            received += n
+                            if (total > 0L) {
+                                val p = ((received * 100) / total).toInt().coerceIn(0, 100)
+                                if (p != lastPercent) {
+                                    lastPercent = p
+                                    onProgress(p)
+                                }
+                            }
                         }
-                        val newer = if (idx >= 0) titles.subList(0, idx) else titles
-                        if (newer.size > 1) notes = newer.drop(1).joinToString("\n") { "• " + it.second }
+                        output.flush()
                     }
                 }
-                return UpdateInfo(available, "commit", "", short, url, msg, notes)
+                if (received <= 0L) throw IllegalStateException("下载内容为空")
+                if (total > 0L && received != total) throw IllegalStateException("下载不完整")
+                @Suppress("DEPRECATION")
+                val archive = ctx.packageManager.getPackageArchiveInfo(tmp.absolutePath, 0)
+                    ?: throw IllegalStateException("安装包无法解析")
+                if (archive.packageName != ctx.packageName) throw IllegalStateException("安装包包名不匹配")
+                val apkVersion = archive.versionName ?: ""
+                if (apkVersion.isEmpty() || semverCompare(apkVersion, APP_VERSION) <= 0) {
+                    throw IllegalStateException("安装包版本不高于当前版本")
+                }
+                val dest = File(dir, "scorebook-" + tag + ".apk")
+                if (dest.exists()) dest.delete()
+                val file = if (tmp.renameTo(dest)) dest else tmp
+                ok = true
+                onProgress(100)
+                return@withContext file
+            } finally {
+                c.disconnect()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastError = e
+        } finally {
+            if (!ok) tmp.delete()
         }
-    } catch (e: Exception) {
-        apiError = e
     }
-    try {
-        val (c2, t2) = req("GET", "https://api.github.com/repos/" + UPDATE_REPO + "/commits/main")
-        if (c2 != 200) throw SyncException("HTTP_" + c2, "HTTP " + c2)
-        val o = JSONObject(t2)
-        val sha = o.optString("sha", "")
-        val short = sha.take(7)
-        val url = o.optString("html_url", "")
-        val commit = o.optJSONObject("commit")
-        val msg = (commit?.optString("message", "") ?: "").lineSequence().firstOrNull() ?: ""
-        val cur = buildCommit.trim().take(7)
-        val available = cur.isNotEmpty() && short.isNotEmpty() && !sha.startsWith(cur) && !cur.startsWith(short)
-        val full = commit?.optString("message", "") ?: ""
-        val extra = full.lineSequence().drop(1).map { it.trim() }.filter { it.isNotEmpty() && it.length < 200 }
-            .take(16).joinToString("\n") { "• " + it }
-        return UpdateInfo(available, "commit", "", short, url, msg, if (available) extra else "")
-    } catch (e: Exception) {
-        throw (apiError ?: e)
-    }
+    throw lastError ?: IllegalStateException("没有可下载的安装包")
 }
 
 // ---------- app repository ----------
@@ -698,6 +715,7 @@ class Repo(val ctx: Context) {
     var autoCheck by mutableStateOf(prefs.getBoolean("autoCheck", true)); private set
     var sync by mutableStateOf(loadSync()); private set
     var update by mutableStateOf<UpdateUi?>(null)
+    var updateDialog by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var conflict by mutableStateOf<ConflictInfo?>(null)
     var tab by mutableStateOf("home")
@@ -973,20 +991,22 @@ class Repo(val ctx: Context) {
 
     suspend fun checkUpdate(silent: Boolean = false) {
         if (update?.checking == true) return
-        update = UpdateUi(checking = true)
+        update = UpdateUi(checking = true, info = update?.info)
         updateCheckedOnce = true
         try {
-            val info = withContext(Dispatchers.IO) { checkForUpdate(APP_VERSION, BuildConfig.GIT_COMMIT) }
+            val info = withContext(Dispatchers.IO) { checkForUpdate(APP_VERSION) }
             update = UpdateUi(info = info)
-            if (silent && info.available) {
-                val v = if (info.kind == "release") "v" + info.version else info.shortCommit
-                toast(t("发现新版本 " + v, "New version available: " + v))
+            if (info.available) {
+                updateDialog = true
+            } else if (!silent) {
+                toast(t("已是最新版本", "You are on the latest version"))
             }
         } catch (e: CancellationException) {
             update = null
             throw e
         } catch (e: Exception) {
             update = UpdateUi(error = errText(e))
+            if (!silent) toast(t("检查失败", "Update check failed"))
         }
     }
 }
