@@ -4,7 +4,7 @@ MiuiX 风格页面全部从本地模板 `MiuiXExample`（内层工程 `MiuixExam
 
 ## 入口与分流
 
-- `ScorebookApp(repo)` 第一行：`if (LocalUiStyle.current == UiStyle.Miuix) { MiuixApp(repo); return }`。
+- `ScorebookApp(repo)` 第一行：`if (LocalUiStyle.current == UiStyle.Miuix) { CompositionLocalProvider(LocalEntryAnim provides false) { MiuixApp(repo) }; return }`（同时关闭 MiuiX 侧 SBCard/AppearIn 入场动画）。
 - `MiuixApp.kt` 包含 MiuiX 根容器、预测性返回、玻璃底栏/FAB 与 13 个页面（Home / Records / Detail / Trend / Rank / Stats / Mine / Settings / About / Credits / Sync / Entry / AI 填写）以及全部对话框。
 - 数据层、语言切换（`repo.t`）、路由（`repo.sub` 单层路由，`entryFromDetail` 记录编辑是否来自详情）与 Material 3 侧共用。
 
@@ -26,7 +26,7 @@ MiuiX 风格页面全部从本地模板 `MiuiXExample`（内层工程 `MiuixExam
 - `androidx.graphics:graphics-shapes:1.1.0`（squircle 曲线）
 - `androidx.compose.material:material-icons-core:1.7.8`
 - `compileOptions` 升至 Java 21（miuix-nav 的 inline 路由 API 使用 JVM 21 字节码；本工程未使用 miuix-nav，仍与模板对齐）。
-- AndroidManifest：`android:enableOnBackInvokedCallback="true"`。
+- AndroidManifest：`android:enableOnBackInvokedCallback="true"`；另加 `<uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />`——`miuix-blur` 0.9.5-rc08 的 AAR 声明 minSdk 33，而本应用保持 minSdk 26；`rememberBlurBackdrop()` 在 `!isRuntimeShaderSupported() || SDK < 33` 时返回 null，`AppTopAppBar` 在 API < 33 不走玻璃分支，因此低版本不会触碰模糊着色器。
 
 ## 沉浸式导航栏与预测性返回
 
@@ -45,4 +45,7 @@ MiuiX 风格页面全部从本地模板 `MiuiXExample`（内层工程 `MiuixExam
 
 ## 验证限制
 
-本地不安装 Android SDK/Gradle，未在本地编译，也未真机验证；仅通过 GitHub Actions（`.github/workflows/build.yml`）构建产物验证。
+本地不安装 Android SDK/Gradle，未在本地编译，也未真机验证；仅通过 GitHub Actions（`.github/workflows/build.yml`，分支 `dsh-ea59b7de-16ad` 上 `workflow_dispatch`）构建产物验证。
+
+- 2027-01-02 CI run 53339177494（commit 378cc1b）成功，artifact `scorebook-release-apk` 16,116,366 字节。
+- 首次 CI run 53338553617 失败并已修复：`MiuixApp.kt` 缺 `pointerInput` 导入、`AppPageScaffold.kt` 缺 `layerBackdrop` 导入、`miuix-blur` minSdk 33 与 minSdk 26 冲突。
